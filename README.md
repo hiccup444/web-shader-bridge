@@ -7,10 +7,12 @@ Review materials for a WebGL 2 player in Unity 6.0 LTS. The package compiles mat
 Open Package Manager from Unity's **Window** menu. Choose **+ > Install package from git URL**, paste the URL below, and click **Install**.
 
 ```text
-https://github.com/hiccup444/web-shader-bridge.git#v0.2.2
+https://github.com/hiccup444/web-shader-bridge.git?path=/Packages/com.fieldwork.web-shader-bridge#v0.2.3
 ```
 
-To install from a file, download the [0.2.2 tarball](https://github.com/hiccup444/web-shader-bridge/raw/refs/heads/main/Releases~/0.2.2/com.fieldwork.web-shader-bridge-0.2.2.tgz) and choose **Install package from tarball** in the same menu.
+To upgrade a project that used the old repository-root URL, replace the URL for `com.fieldwork.web-shader-bridge` in `Packages/manifest.json` with the one above.
+
+To install from a file, download the [0.2.3 tarball](https://github.com/hiccup444/web-shader-bridge/raw/refs/heads/main/Releases~/0.2.3/com.fieldwork.web-shader-bridge-0.2.3.tgz) and choose **Install package from tarball** in the same menu.
 
 ## Try one shader
 
@@ -86,6 +88,6 @@ The left card is green and keeps its original shader. The blue center card uses 
 
 ## Tests
 
-Add `com.fieldwork.web-shader-bridge` to the project's `testables` array in `Packages/manifest.json`. Install Unity Test Framework, switch to Web, and run **Fieldwork.WebShaderBridge.Editor.Tests** in Edit Mode. The optional `Verification~` folder contains the release fixture used with fresh test projects.
+Add `com.fieldwork.web-shader-bridge` to the project's `testables` array in `Packages/manifest.json`. Install Unity Test Framework, switch to Web, and run **Fieldwork.WebShaderBridge.Editor.Tests** in Edit Mode. For release testing from a repository checkout, see the [verification fixtures](Verification~/README.md).
 
-See [compatibility and release checks](Documentation~/Compatibility.md).
+See [compatibility and release checks](Packages/com.fieldwork.web-shader-bridge/Documentation~/Compatibility.md).

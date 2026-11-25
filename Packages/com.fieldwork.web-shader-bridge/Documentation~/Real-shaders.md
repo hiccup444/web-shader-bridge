@@ -23,4 +23,4 @@ The fixtures exercise published shaders and materials in separate Built-in and U
 
 The stock Unity cases cover Standard, URP Lit and Simple Lit, particles, terrain, sprites, vegetation and skyboxes. Compiler rows state the material keywords used. Separate browser probes cover the renders described above. Renderer features, scripts, global keyword changes and platform limits in the shipping project still matter.
 
-Run the fixtures from Verification~/RealShaders~. The verification report beside the release tarball records the exact artifact, editor versions, browser results and remaining limits.
+The verification report beside each release tarball records the exact artifact, Editor versions, browser results and remaining limits. To rerun these cases, follow the [shader fixture instructions](https://github.com/hiccup444/web-shader-bridge/blob/v0.2.3/Verification~/RealShaders~/README.md).

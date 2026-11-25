@@ -18,6 +18,6 @@ The release baseline is Unity 6000.0.65f1 (a18e2220bd50) on Windows x64. Install
 
 The compiler target is OpenGL ES 3.0 through WebGL 2. The URP lighting tests use forward rendering. WebGPU, XR, deferred rendering and external catalog conversion are outside this release. Device limits, global keyword changes and runtime shader selection still need a player test on the hardware you ship to. See [Upstream shader checks](Real-shaders.md) for the shader and material families tested.
 
-The verification fixture is in `Verification~`. The release report beside the tarball records the artifact hash and observed build and browser results.
+The release reports record artifact hashes and observed build and browser results. The [verification fixtures](https://github.com/hiccup444/web-shader-bridge/tree/v0.2.3/Verification~) run from a checkout of the repository.
 
 Unity can compile a pass in the Editor even when its renderer restrictions keep it out of the player. For conditional restrictions in an authored vertex/fragment pass, the bridge checks which restriction Unity imports for the Web platform. The conditional verification fixture builds a player without the bridge, reads the pixels drawn by each shader, then installs the tarball and compares the audit with those pixels.

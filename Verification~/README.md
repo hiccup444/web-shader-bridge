@@ -2,7 +2,7 @@
 
 Use disposable projects. These helpers set build scenes and graphics settings, create test assets, and write players under `Players`.
 
-Run the shipped sample from a release archive with Python 3. Pass a separate empty project directory for each pipeline.
+Check out the release tag and run the commands from this repository's `Verification~` directory. The runners install the package tarball and copy the test fixtures from the checkout. Pass a separate empty project directory for each pipeline.
 
 ```text
 python sample.py --editor <Unity.exe> --package <release.tgz> --project <empty-project> --pipeline builtin --actions import prepare tests extras missing compiler interrupt web repeat windows windows-player
@@ -31,3 +31,11 @@ python Conditional~/verify.py --editor <Unity.exe> --package <release.tgz> --pro
 ```
 
 The first build has no bridge installed. Each shader draws red for its primary pass or green for its declared fallback. The second Editor run installs the tarball and compares the audit with the recorded pixels. A mismatch exits with an error and leaves the per-shader results in `conditional-native.json`.
+
+## Pack a release
+
+From the repository root, archive the committed package directory. Use the version from its `package.json` in the filename.
+
+```text
+git archive --format=tar.gz --prefix=package/ --output=com.fieldwork.web-shader-bridge-0.2.3.tgz HEAD:Packages/com.fieldwork.web-shader-bridge
+```

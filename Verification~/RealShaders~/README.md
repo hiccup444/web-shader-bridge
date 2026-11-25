@@ -2,11 +2,11 @@
 
 Run these checks in disposable projects. Python 3 fetches the pinned shader files, includes, materials and textures. Git blob hashes in sources.json identify each input. The projects use the upstream shaders with their original asset GUIDs. Their editor scripts and third-party binaries are outside the fixture.
 
-Extract the release tarball and open a shell in its Verification~/RealShaders~ directory. Install the matching Unity Editor and Web Build Support. For Unity 6000.0.65f1 on Windows, the following commands build the URP gallery.
+Check out the release tag and open a shell in the repository's `Verification~/RealShaders~` directory. Install the matching Unity Editor and Web Build Support. For Unity 6000.0.65f1 on Windows, the following commands build the URP gallery.
 
 ~~~text
 python fetch.py C:/ShaderTests/data
-python verify.py --editor "C:/Program Files/Unity/Hub/Editor/6000.0.65f1/Editor/Unity.exe" --package C:/ShaderTests/com.fieldwork.web-shader-bridge-0.2.2.tgz --data C:/ShaderTests/data --project C:/ShaderTests/urp-gallery --pipeline urp --suite gallery
+python verify.py --editor "C:/Program Files/Unity/Hub/Editor/6000.0.65f1/Editor/Unity.exe" --package C:/ShaderTests/com.fieldwork.web-shader-bridge-0.2.3.tgz --data C:/ShaderTests/data --project C:/ShaderTests/urp-gallery --pipeline urp --suite gallery
 node ../Browser~/smoke.mjs C:/ShaderTests/urp-gallery SHADER_GALLERY
 ~~~
 
@@ -30,4 +30,4 @@ The default actions prepare the test scene, preview and apply the plan, build th
 
 The browser probes read back the rendered pixels and compare known references. A channel difference greater than 3 on a 0-255 scale counts as a changed pixel. The allowed difference for a reference pair is less than one pixel in 1,000. Feature controls exercise lighting, cutout, texture sampling, color transmission or property overrides as appropriate. Add PASS --frames after FIELD_SUITE in the Chromium command to capture the central region of each field case.
 
-The test project contains the audit, player logs and test XML. The corpus and stress reports list the expected and observed decision for every shader and keyword combination. A missing shader or keyword, unexpected conversion or fallback, or incomplete report fails the run. The optional UI soft-mask case expects a fallback when its include package is absent. See Documentation~/Real-shaders.md for the cases and their source revisions.
+The test project contains the audit, player logs and test XML. The corpus and stress reports list the expected and observed decision for every shader and keyword combination. A missing shader or keyword, unexpected conversion or fallback, or incomplete report fails the run. The optional UI soft-mask case expects a fallback when its include package is absent. See the [upstream shader checks](../../Packages/com.fieldwork.web-shader-bridge/Documentation~/Real-shaders.md) for the cases and their source revisions.

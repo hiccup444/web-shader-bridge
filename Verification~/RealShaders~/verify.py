@@ -50,20 +50,13 @@ settings.mkdir(exist_ok=True)
 digest=sha256(archive.read_bytes()).hexdigest()
 with tarfile.open(archive) as release:
     manifest=json.load(release.extractfile("package/package.json"))
-    if args.suite == "community":
-        (project/"community-cases.tsv").write_bytes(release.extractfile("package/Verification~/RealShaders~/community-cases.tsv").read())
-    prefix="package/Verification~/Complex~/"
-    fixture=project/"Assets/ComplexVerification"
-    for member in release:
-        source_prefix = prefix
-        if args.suite == "text" and member.name.startswith("package/Verification~/Text~/"):
-            source_prefix = "package/Verification~/Text~/"
-        if not member.isfile() or not member.name.startswith(source_prefix): continue
-        name=Path(member.name[len(source_prefix):])
-        if name.is_absolute() or ".." in name.parts: raise ValueError(member.name)
-        file=fixture/name
-        file.parent.mkdir(parents=True,exist_ok=True)
-        file.write_bytes(release.extractfile(member).read())
+fixtures = Path(__file__).resolve().parents[1]
+fixture = project / "Assets/ComplexVerification"
+shutil.copytree(fixtures / "Complex~", fixture, dirs_exist_ok=True)
+if args.suite == "text":
+    shutil.copytree(fixtures / "Text~", fixture, dirs_exist_ok=True)
+if args.suite == "community":
+    shutil.copy2(fixtures / "RealShaders~/community-cases.tsv", project / "community-cases.tsv")
 local_name=manifest["name"]+"-"+manifest["version"]+"-"+digest[:10]+".tgz"
 shutil.copy2(archive,packages/local_name)
 deps={manifest["name"]:"file:"+local_name,"com.unity.test-framework":"1.6.0"}

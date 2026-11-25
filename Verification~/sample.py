@@ -19,20 +19,17 @@ def install(project, package, pipeline, editor_version, urp_version):
         return
     if project.exists() and any(project.iterdir()):
         raise ValueError("Choose an empty directory for the sample fixture.")
-    packages = project / "Packages"
-    packages.mkdir(parents=True)
     with tarfile.open(package) as archive:
         name = json.load(archive.extractfile("package/package.json"))["name"]
-        for entry in archive:
-            root = "package/Verification~/"
-            if not entry.isfile() or not entry.name.startswith(root):
-                continue
-            path = Path(entry.name[len(root):])
-            if path.is_absolute() or ".." in path.parts or path.parts[0] not in ("Editor", "PlayerProbe.cs"):
-                continue
-            target = project / "Assets/Verification" / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(archive.extractfile(entry).read())
+        for entry in archive.getmembers():
+            if entry.name.startswith(("package/Verification~/", "package/Releases~/")) or entry.name.endswith(".py"):
+                raise ValueError("Release tooling in the package: " + entry.name)
+    packages = project / "Packages"
+    packages.mkdir(parents=True)
+    fixtures = Path(__file__).resolve().parent
+    target = project / "Assets/Verification"
+    shutil.copytree(fixtures / "Editor", target / "Editor")
+    shutil.copy2(fixtures / "PlayerProbe.cs", target)
     local = name + "-" + digest[:12] + ".tgz"
     shutil.copyfile(package, packages / local)
     deps = {name: "file:" + local, "com.unity.modules.physics": "1.0.0", "com.unity.test-framework": "1.6.0"}
