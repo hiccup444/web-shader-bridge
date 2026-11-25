@@ -8,10 +8,11 @@ namespace Fieldwork.WebShaderBridge.Editor
     internal static class WebPragmas
     {
         static readonly Regex Branch = new Regex(@"(?m)^[ \t]*#[ \t]*(if|ifdef|ifndef|elif|else|endif|define|undef)\b([^\r\n]*)");
-        static readonly Regex Defined = new Regex(@"^defined\s*(?:\(\s*(\w+)\s*\)|\s+(\w+))$");
         static readonly Regex Macro = new Regex(@"^(\w+)(.*)$");
         static readonly Regex Continuation = new Regex(@"\\\r?\n");
-        static readonly Regex Comparison = new Regex(@"==|!=|<=|>=|(?<![<>])<(?!<)|(?<![<>])>(?!>)");
+        static readonly Regex Token = new Regex(@"\G\s*(defined\b|0[xX][\da-fA-F]+[uUlL]*|\d+[uUlL]*|[a-zA-Z_]\w*|&&|\|\||<<|>>|==|!=|<=|>=|[-+*/%&|^!~<>()?:])");
+        static readonly Regex Identifier = new Regex(@"\bdefined\s*(?:\(\s*\w+\s*\)|\s+\w+)|\b[A-Za-z_]\w*");
+        static readonly Regex Guard = new Regex(@"(?m)^[ \t]*#\s*ifndef[ \t]+(\w+)[ \t]*\r?\n\s*#\s*define[ \t]+\1\b");
 
         internal static string JoinContinuations(string program) => program.Contains("\\\n") || program.Contains("\\\r\n") ?
             Continuation.Replace(program, m => new string(' ', m.Length)) : program;
@@ -22,8 +23,11 @@ namespace Fieldwork.WebShaderBridge.Editor
             var stack = new Stack<(bool? parent, bool? taken)>();
             // Preserve match offsets for edits to the original source.
             program = JoinContinuations(program);
+            var first = directive.Match(program);
+            if (!first.Success) yield break;
             var branch = Branch.Match(program);
             var symbols = new Dictionary<string, (bool? defined, long? value)>(StringComparer.Ordinal);
+            var macros = new Dictionary<string, (string[] parameters, string body)>(StringComparer.Ordinal);
             (bool? defined, long? value) Symbol(string name)
             {
                 if (symbols.TryGetValue(name, out var symbol)) return symbol;
@@ -32,8 +36,13 @@ namespace Fieldwork.WebShaderBridge.Editor
                 if (value == null && declared != null && declared.Contains(name)) value = enabled != null && enabled.Contains(name);
                 return (value, value.HasValue ? (value.Value ? 1L : 0L) : (long?)null);
             }
+            foreach (Match guard in Guard.Matches(program))
+            {
+                string name = guard.Groups[1].Value;
+                if (Symbol(name).defined == null) symbols[name] = (false, 0L);
+            }
             bool? active = true;
-            foreach (Match line in directive.Matches(program))
+            for (var line = first; line.Success; line = line.NextMatch())
             {
                 while (branch.Success && branch.Index < line.Index)
                 {
@@ -45,9 +54,17 @@ namespace Fieldwork.WebShaderBridge.Editor
                         if (active != false && macro.Success)
                         {
                             string name = macro.Groups[1].Value;
-                            string replacement = macro.Groups[2].Value.Trim();
+                            string suffix = macro.Groups[2].Value;
+                            string replacement = suffix.Trim();
+                            macros.Remove(name);
                             symbols[name] = active == null ? ((bool?)null, (long?)null) :
                                 op == "undef" ? (false, 0L) : (true, Number(replacement));
+                            if (active == true && op == "define")
+                            {
+                                var args = suffix.StartsWith("(", StringComparison.Ordinal) ? Regex.Match(suffix, @"^\(([^()]*)\)(.*)$") : Match.Empty;
+                                macros[name] = args.Success ? (args.Groups[1].Value.Trim().Length == 0 ? Array.Empty<string>() :
+                                    Array.ConvertAll(args.Groups[1].Value.Split(','), a => a.Trim()), args.Groups[2].Value.Trim()) : (null, replacement);
+                            }
                         }
                     }
                     else if (op == "endif")
@@ -59,14 +76,16 @@ namespace Fieldwork.WebShaderBridge.Editor
                         if (stack.Count > 0)
                         {
                             var previous = stack.Pop();
-                            bool? next = op == "else" ? true : Evaluate(expression, Symbol);
+                            bool? next = previous.parent == false || previous.taken == true ? false :
+                                op == "else" ? true : Evaluate(expression, Symbol, macros);
                             active = previous.parent & !previous.taken & next;
                             stack.Push((previous.parent, previous.taken | next));
                         }
                     }
                     else
                     {
-                        bool? next = op == "ifdef" ? Symbol(expression).defined : op == "ifndef" ? !Symbol(expression).defined : Evaluate(expression, Symbol);
+                        bool? next = active == false ? false : op == "ifdef" ? Symbol(expression).defined :
+                            op == "ifndef" ? !Symbol(expression).defined : Evaluate(expression, Symbol, macros);
                         stack.Push((active, next));
                         active &= next;
                     }
@@ -85,74 +104,162 @@ namespace Fieldwork.WebShaderBridge.Editor
                 CultureInfo.InvariantCulture, out long result) ? result : (long?)null;
         }
 
-        static bool? Evaluate(string expression, Func<string, (bool? defined, long? value)> symbol)
+        static string Expand(string source, Dictionary<string, (string[] parameters, string body)> macros,
+            HashSet<string> expanding, int depth, ref int budget)
         {
-            long? value = Value(expression, symbol);
-            return value.HasValue ? value != 0 : (bool?)null;
+            if (depth > 24 || source.Length > budget) return null;
+            budget -= source.Length;
+            var result = new System.Text.StringBuilder();
+            int start = 0;
+            for (var m = Identifier.Match(source); m.Success; m = Identifier.Match(source, start))
+            {
+                result.Append(source, start, m.Index - start);
+                start = m.Index + m.Length;
+                if (!macros.TryGetValue(m.Value, out var macro) || expanding.Contains(m.Value))
+                {
+                    result.Append(m.Value);
+                    continue;
+                }
+                string body = macro.body;
+                if (macro.parameters != null)
+                {
+                    int open = start;
+                    while (open < source.Length && char.IsWhiteSpace(source[open])) open++;
+                    if (open == source.Length || source[open] != '(') { result.Append(m.Value); continue; }
+                    int nested = 1, arg = open + 1;
+                    var args = new List<string>();
+                    for (int k = arg; k < source.Length; k++)
+                    {
+                        char c = source[k];
+                        if (c == '(') nested++;
+                        if (c == ')') nested--;
+                        if (nested != 0 && (nested != 1 || c != ',')) continue;
+                        if (k > arg || macro.parameters.Length > 0) args.Add(source.Substring(arg, k - arg).Trim());
+                        arg = k + 1;
+                        if (nested == 0) { start = arg; break; }
+                    }
+                    if (nested != 0 || args.Count != macro.parameters.Length) return null;
+                    body = Identifier.Replace(body, token =>
+                    {
+                        int index = Array.IndexOf(macro.parameters, token.Value);
+                        return index < 0 ? token.Value : args[index];
+                    });
+                }
+                expanding.Add(m.Value);
+                string expanded = Expand(body, macros, expanding, depth + 1, ref budget);
+                expanding.Remove(m.Value);
+                if (expanded == null) return null;
+                result.Append(' ').Append(expanded).Append(' ');
+            }
+            return result.Append(source, start, source.Length - start).ToString();
         }
 
-        static long? AsNumber(bool? value) => value.HasValue ? (value.Value ? 1L : 0L) : (long?)null;
-
-        static long? Value(string expression, Func<string, (bool? defined, long? value)> symbol)
+        static int Precedence(string op)
         {
-            expression = expression.Trim();
-            if (expression.Length == 0 || expression.Contains("?") || expression.EndsWith("\\")) return null;
-            int depth = 0, and = -1, or = -1, close = -1;
-            var comparison = Match.Empty;
-            for (int i = 0; i < expression.Length; i++)
+            switch (op)
             {
-                char ch = expression[i];
-                if (ch == '(') depth++;
-                else if (ch == ')')
-                {
-                    if (--depth < 0) return null;
-                    if (depth == 0 && close < 0) close = i;
-                }
-                else if (depth == 0)
-                {
-                    if (i + 1 < expression.Length && expression[i + 1] == ch)
-                    {
-                        if (ch == '|' && or < 0) or = i;
-                        if (ch == '&' && and < 0) and = i;
-                    }
-                    if (ch == '=' || ch == '!' || ch == '<' || ch == '>')
-                    {
-                        var op = Comparison.Match(expression, i);
-                        if (op.Success && op.Index == i)
-                        {
-                            bool equality = op.Value == "==" || op.Value == "!=";
-                            if (equality || comparison.Value != "==" && comparison.Value != "!=") comparison = op;
-                            i += op.Length - 1;
-                        }
-                    }
-                }
+                case "||": return 1;
+                case "&&": return 2;
+                case "|": return 3;
+                case "^": return 4;
+                case "&": return 5;
+                case "==": case "!=": return 6;
+                case "<": case ">": case "<=": case ">=": return 7;
+                case "<<": case ">>": return 8;
+                case "+": case "-": return 9;
+                case "*": case "/": case "%": return 10;
+                default: return 0;
             }
-            if (depth != 0) return null;
-            if (or >= 0) return AsNumber(Evaluate(expression.Substring(0, or), symbol) | Evaluate(expression.Substring(or + 2), symbol));
-            if (and >= 0) return AsNumber(Evaluate(expression.Substring(0, and), symbol) & Evaluate(expression.Substring(and + 2), symbol));
-            if (expression[0] == '(' && close == expression.Length - 1) return Value(expression.Substring(1, close - 1), symbol);
-            if (comparison.Success)
+        }
+
+        static long? Binary(string op, long? a, long? b)
+        {
+            if (op == "||") return a.HasValue && a != 0 || b.HasValue && b != 0 ? 1L : a.HasValue && b.HasValue ? 0L : (long?)null;
+            if (op == "&&") return a == 0 || b == 0 ? 0L : a.HasValue && b.HasValue ? 1L : (long?)null;
+            if (!a.HasValue || !b.HasValue) return null;
+            switch (op)
             {
-                long? left = Value(expression.Substring(0, comparison.Index), symbol);
-                long? right = Value(expression.Substring(comparison.Index + comparison.Length), symbol);
-                if (left == null || right == null) return null;
-                switch (comparison.Value)
-                {
-                    case "==": return AsNumber(left == right);
-                    case "!=": return AsNumber(left != right);
-                    case "<": return AsNumber(left < right);
-                    case ">": return AsNumber(left > right);
-                    case ">=": return AsNumber(left >= right);
-                    case "<=": return AsNumber(left <= right);
-                }
+                case "|": return a | b;
+                case "&": return a & b;
+                case "^": return a ^ b;
+                case "==": return a == b ? 1L : 0;
+                case "!=": return a != b ? 1L : 0;
+                case "<": return a < b ? 1L : 0;
+                case "<=": return a <= b ? 1L : 0;
+                case ">": return a > b ? 1L : 0;
+                case ">=": return a >= b ? 1L : 0;
+                case "<<": return b < 0 || b >= 64 ? null : a << (int)b.Value;
+                case ">>": return b < 0 || b >= 64 ? null : a >> (int)b.Value;
+                case "+": return unchecked(a + b);
+                case "-": return unchecked(a - b);
+                case "*": return unchecked(a * b);
+                case "/": return b == 0 || a == long.MinValue && b == -1 ? null : a / b;
+                case "%": return b == 0 || a == long.MinValue && b == -1 ? null : a % b;
+                default: return null;
             }
-            if (expression[0] == '!') return AsNumber(!Evaluate(expression.Substring(1), symbol));
-            var defined = Defined.Match(expression);
-            if (defined.Success)
+        }
+
+        static bool? Evaluate(string expression, Func<string, (bool? defined, long? value)> symbol,
+            Dictionary<string, (string[] parameters, string body)> macros)
+        {
+            int budget = 16384;
+            string code = Expand(expression.Trim(), macros, new HashSet<string>(StringComparer.Ordinal), 0, ref budget)?.Trim();
+            if (string.IsNullOrEmpty(code)) return null;
+            int cursor = 0;
+            bool valid = true;
+            string Next()
             {
-                return AsNumber(symbol(defined.Groups[1].Success ? defined.Groups[1].Value : defined.Groups[2].Value).defined);
+                if (cursor == code.Length) return "";
+                var token = Token.Match(code, cursor);
+                if (!token.Success) { valid = false; cursor = code.Length; return ""; }
+                cursor += token.Length;
+                return token.Groups[1].Value;
             }
-            return Number(expression) ?? symbol(expression).value;
+            string current = Next();
+            string Take() { var value = current; current = Next(); return value; }
+            long? Parse(int minimum, int depth)
+            {
+                if (depth > 96) { valid = false; return null; }
+                string token = Take();
+                long? value;
+                if (token == "(")
+                {
+                    value = Parse(1, depth + 1);
+                    if (Take() != ")") valid = false;
+                }
+                else if (token == "defined")
+                {
+                    bool parens = current == "(";
+                    if (parens) Take();
+                    bool? defined = symbol(Take()).defined;
+                    value = defined.HasValue ? (defined.Value ? 1L : 0L) : (long?)null;
+                    if (parens && Take() != ")") valid = false;
+                }
+                else if (token == "!" || token == "~" || token == "-" || token == "+")
+                {
+                    value = Parse(11, depth + 1);
+                    if (token == "!") value = value.HasValue ? (value == 0 ? 1L : 0L) : (long?)null;
+                    if (token == "~") value = ~value;
+                    if (token == "-") value = -value;
+                }
+                else value = Number(token) ?? symbol(token).value;
+                while (valid && Precedence(current) >= minimum)
+                {
+                    string op = Take();
+                    value = Binary(op, value, Parse(Precedence(op) + 1, depth + 1));
+                }
+                if (minimum == 1 && current == "?")
+                {
+                    Take();
+                    var yes = Parse(1, depth + 1);
+                    if (Take() != ":") valid = false;
+                    var no = Parse(1, depth + 1);
+                    value = value.HasValue ? (value != 0 ? yes : no) : yes == no ? yes : null;
+                }
+                return value;
+            }
+            long? result = Parse(1, 0);
+            return valid && current.Length == 0 && result.HasValue ? result != 0 : (bool?)null;
         }
 
         static bool? Platform(string name)

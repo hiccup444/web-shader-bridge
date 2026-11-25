@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using UnityEditor;
+using UnityEditor.Rendering;
 using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -28,7 +29,10 @@ namespace Fieldwork.WebShaderBridge.Editor
             RegexOptions.IgnoreCase | RegexOptions.Multiline);
         static readonly Regex TagsAndBraces = new Regex(@"""(?:\\.|[^""\\])*""|" + ProgramBody + @"|\bTags\s*\{|[{}]",
             RegexOptions.Multiline | RegexOptions.IgnoreCase);
-        static readonly Regex FallbackName = new Regex(@"(?im)^\s*Fallback\s*""([^""]+)""");
+        static readonly Regex FallbackName = new Regex(@"""(?:\\.|[^""\\])*""|" + ProgramBody +
+            @"|[{}]|\bFallback\s*""(?<name>[^""]+)""", RegexOptions.IgnoreCase | RegexOptions.Multiline);
+        static readonly Regex HeaderDirective = new Regex(@"(?m)^[ \t]*#[ \t]*(if|ifdef|ifndef|elif|else|endif|define|undef|include|include_with_pragmas|pragma)\b[^\r\n]*");
+        static readonly Regex Conditional = new Regex(@"(?m)^[ \t]*#[ \t]*if(?:n?def)?\b");
         static readonly Regex Comments = new Regex(@"""(?:\\.|[^""\\])*""|//[^\r\n]*|/\*[\s\S]*?\*/");
         static readonly Regex Program = new Regex(@"(?m)\b(?:CGPROGRAM|HLSLPROGRAM)\b[ \t]*\r?$[\s\S]*?^[ \t]*(?:ENDCG|ENDHLSL)\b");
         static readonly Regex SharedProgram = new Regex(@"(?m)\b(?:CGINCLUDE|HLSLINCLUDE)\b[ \t]*\r?$[\s\S]*?^[ \t]*(?:ENDCG|ENDHLSL)\b");
@@ -117,6 +121,54 @@ namespace Fieldwork.WebShaderBridge.Editor
             }
         }
 
+        internal static string WithPragmaIncludes(string owner, string source, Dictionary<string, string> cache = null)
+        {
+            var first = Include.Match(source);
+            if (!first.Success) return source;
+            int last = source.LastIndexOf("include_with_pragmas", StringComparison.Ordinal);
+            if (Conditional.IsMatch(source, first.Index + first.Length))
+            {
+                foreach (Match rule in Directive.Matches(source)) last = Math.Max(last, rule.Index);
+                foreach (Match rule in Require.Matches(source)) last = Math.Max(last, rule.Index);
+            }
+            if (last < first.Index) return source;
+            cache ??= new Dictionary<string, string>(StringComparer.Ordinal);
+            var chain = new HashSet<string>(StringComparer.Ordinal);
+            int budget = 1024 * 1024;
+            string Header(string parent, Match include, bool inheritedPragmas)
+            {
+                string path = ResolveInclude(parent, include.Groups[2].Value);
+                if (path == null) return include.Value;
+                if (chain.Count >= 24 || !chain.Add(path)) return "";
+                try
+                {
+                    if (!cache.TryGetValue(path, out string text))
+                    {
+                        string file = Physical(path);
+                        if (new FileInfo(file).Length > budget) return "";
+                        text = WebPragmas.JoinContinuations(WithoutComments(File.ReadAllText(file)));
+                        cache.Add(path, text);
+                    }
+                    if ((budget -= text.Length) < 0) return "";
+                    bool pragmas = inheritedPragmas && include.Groups[1].Value.Contains("include_with_pragmas");
+                    var lines = new StringBuilder();
+                    foreach (Match line in HeaderDirective.Matches(text))
+                    {
+                        string op = line.Groups[1].Value;
+                        if (op == "include" || op == "include_with_pragmas")
+                        {
+                            var child = Include.Match(line.Value);
+                            if (child.Success) lines.AppendLine(Header(path, child, pragmas));
+                        }
+                        else if (op != "pragma" || pragmas) lines.AppendLine(line.Value);
+                    }
+                    return lines.ToString();
+                }
+                finally { chain.Remove(path); }
+            }
+            return Include.Replace(source, m => m.Index <= last ? Header(owner, m, true) : m.Value);
+        }
+
         internal static IEnumerable<(string feature, string[] keywords)> UnsupportedRequirements(string source,
             ISet<string> declared = null, ISet<string> enabled = null, ISet<string> platform = null)
         {
@@ -188,11 +240,60 @@ namespace Fieldwork.WebShaderBridge.Editor
         internal static bool ExcludesWebRenderer(string text, ISet<string> platform = null) => WebPragmas.Directives(Directive, text, false, platformDefines: platform)
             .Any(m => m.Groups[2].Value != "target" && Change(m) != m.Value);
 
-        internal static IEnumerable<string[]> Restrictions(string text, ISet<string> declared = null, ISet<string> enabled = null, ISet<string> platform = null)
+        internal static bool? NativeRendererMask(string text, string owner, BuiltinShaderDefine[] defines)
+        {
+            if (text.IndexOf("_renderers", StringComparison.Ordinal) < 0 || !Conditional.IsMatch(text)) return null;
+            text = WebPragmas.JoinContinuations(text);
+            int first = Conditional.Match(text).Index;
+            var masks = Directive.Matches(text).Cast<Match>().Where(m => m.Groups[2].Value != "target" && Change(m) != m.Value).ToArray();
+            if (!masks.Any(m => m.Index > first)) return null;
+
+            // A local keyword records whether Unity imported a pragma, even with a graphics-free Editor.
+            string id = "FIELDWORK_MASK_" + Guid.NewGuid().ToString("N");
+            var body = new StringBuilder();
+            var web = new HashSet<string>(defines.Select(d => d.ToString()), StringComparer.Ordinal) { "SHADER_API_GLES3", "SHADER_API_GLES30" };
+            var apis = new[] { "SHADER_API_D3D11", "SHADER_API_D3D12", "SHADER_API_VULKAN", "SHADER_API_METAL", "SHADER_API_GLCORE",
+                "SHADER_API_GLES", "SHADER_API_GLES3", "SHADER_API_GLES30", "SHADER_API_GLES31", "SHADER_API_GLES32" };
+            foreach (string name in apis.Concat(Enum.GetNames(typeof(BuiltinShaderDefine))).Distinct())
+            {
+                if (text.IndexOf(name, StringComparison.Ordinal) < 0) continue;
+                body.Append("#undef ").AppendLine(name);
+                if (web.Contains(name)) body.Append("#define ").Append(name).AppendLine(" 1");
+            }
+            foreach (Match line in HeaderDirective.Matches(text))
+            {
+                string op = line.Groups[1].Value;
+                if (op != "pragma")
+                {
+                    if (!op.StartsWith("include", StringComparison.Ordinal) || line.Index < masks[masks.Length - 1].Index) body.AppendLine(line.Value);
+                    continue;
+                }
+                var rule = Directive.Match(line.Value);
+                if (rule.Success && rule.Groups[2].Value != "target" && Change(rule) != rule.Value)
+                    body.Append("#pragma shader_feature_local _ ").AppendLine(id);
+                else if (KeywordSet.IsMatch(line.Value)) body.AppendLine(line.Value);
+            }
+            string source = "Shader \"Hidden/Fieldwork/" + id + "\" { SubShader { Pass {\nCGPROGRAM\n" +
+                "#pragma shader_feature_local _ " + id + "_CONTROL\n" + RelocateIncludes(body.ToString(), owner) +
+                "\n#pragma vertex FieldworkVertex\n#pragma fragment FieldworkFragment\n" +
+                "float4 FieldworkVertex(float4 v : POSITION) : SV_POSITION { return v; }\n" +
+                "float4 FieldworkFragment() : SV_Target { return 1; }\nENDCG\n} } Fallback Off }";
+            var probe = ShaderUtil.CreateShaderAsset(source, false);
+            if (!probe) return null;
+            try
+            {
+                var space = probe.keywordSpace;
+                return space.FindKeyword(id + "_CONTROL").isValid ? space.FindKeyword(id).isValid : (bool?)null;
+            }
+            finally { UnityEngine.Object.DestroyImmediate(probe); }
+        }
+
+        internal static IEnumerable<string[]> Restrictions(string text, ISet<string> declared = null, ISet<string> enabled = null,
+            ISet<string> platform = null, bool includeRenderers = true)
         {
             foreach (var match in WebPragmas.Directives(Directive, text, false, declared, enabled, platform))
             {
-                if (Change(match) == match.Value) continue;
+                if (Change(match) == match.Value || !includeRenderers && match.Groups[2].Value != "target") continue;
                 // A 4.0 raster pass can still emit ES 3.00 when it has no geometry stage.
                 if (match.Groups[2].Value == "target" && Regex.IsMatch(match.Groups[4].Value, @"^4\.0(?:\s|$)")) continue;
                 yield return match.Groups[2].Value == "target" ?
@@ -304,7 +405,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     !string.Equals(pipeline, "UniversalRenderPipeline", StringComparison.OrdinalIgnoreCase))) continue;
                 var sharedSource = outerShared + "\n" + Shared(body);
                 bool web = body.IndexOf("_renderers", StringComparison.Ordinal) < 0 && outerShared.IndexOf("_renderers", StringComparison.Ordinal) < 0 ||
-                    !ExcludesWebRenderer(sharedSource) && Program.Matches(body).Cast<Match>().All(b => !ExcludesWebRenderer(b.Value));
+                    Program.Matches(body).Cast<Match>().All(b => !ExcludesWebRenderer(WithPragmaIncludes(assetPath, sharedSource + "\n" + b.Value, includes)));
                 available.Add((i, index, web));
             }
             bool hasWeb = available.Any(entry => entry.web);
@@ -435,7 +536,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             return result.Append(text, start, text.Length - start).ToString();
         }
 
-        static string RelocateIncludes(string code, string assetPath)
+        internal static string RelocateIncludes(string code, string assetPath)
         {
             if (string.IsNullOrEmpty(assetPath)) return code;
             var edits = new List<(int, int, string)>();
@@ -451,8 +552,15 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         internal static string DeclaredFallback(string masked)
         {
-            var match = FallbackName.Match(masked);
-            return match.Success ? match.Groups[1].Value : null;
+            if (masked.IndexOf("Fallback", StringComparison.OrdinalIgnoreCase) < 0) return null;
+            int depth = 0;
+            foreach (Match token in FallbackName.Matches(masked))
+            {
+                if (token.Value == "{") depth++;
+                else if (token.Value == "}") depth--;
+                else if (depth == 1 && token.Groups["name"].Success) return token.Groups["name"].Value;
+            }
+            return null;
         }
 
         internal static string EditorProbe(string code, string assetPath, string editorRenderer,
@@ -520,7 +628,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     var blocks = Program.Matches(text);
                     string common = shared + "\n" + Shared(text);
                     bool excluded = blocks.Count > 0 && !Passes(text).Any(p => p.Groups["linked"].Success) &&
-                        (ExcludesWebRenderer(common) || blocks.Cast<Match>().All(p => ExcludesWebRenderer(p.Value)));
+                        blocks.Cast<Match>().All(p => ExcludesWebRenderer(WithPragmaIncludes(assetPath, common + "\n" + p.Value)));
                     return (region, pipeline: PipelineValue.Match(text).Groups[1].Value, excluded);
                 }).ToArray();
                 foreach (var choice in choices)

@@ -169,9 +169,54 @@ ENDCG
         [TestCase("(LEVEL >= (2)) && defined(SHADER_API_GLES3)", true)]
         [TestCase("1 < LEVEL == 1", true)]
         [TestCase("0 || (defined(UNKNOWN) && 0)", false)]
+        [TestCase("(LEVEL & 2) != 0", true)]
+        [TestCase("(LEVEL << 2) + 1 == 13", true)]
+        [TestCase("LEVEL < 2 ? 0 : 1", true)]
+        [TestCase("~LEVEL & 1", false)]
         public void NestedConditionsUseCOperatorPrecedence(string expression, bool restricted)
         {
             Assert.AreEqual(restricted, ShaderSource.Restricted("#define LEVEL 3\n#if " + expression + "\n#pragma target 5.0\n#endif"));
+        }
+
+        [TestCase(6, true)]
+        [TestCase(4, false)]
+        public void NestedHeadersAndFunctionMacrosSelectTheAuthoredFallback(int flags, bool usesFallback)
+        {
+            File.WriteAllText(dir + "/Flags.cginc", "#ifndef TEST_FLAGS_INCLUDED\n#define TEST_FLAGS_INCLUDED\n" +
+                "#define FLAGS " + flags + "\n#define IS_SET(x, mask) (((x) & (mask)) != 0)\n#endif\n");
+            File.WriteAllText(dir + "/Selector.cginc", "#include \"Flags.cginc\"\n#define FEATURE(x) IS_SET(FLAGS, x)\n");
+            string code = Source.Replace("#pragma target 4.5", "#pragma target 3.0")
+                .Replace("#pragma only_renderers d3d11", "#include \"Selector.cginc\"\n#if FEATURE(2)\n#pragma only_renderers d3d11\n#endif");
+            Import(code.Substring(0, code.LastIndexOf('}')).TrimEnd() + " Fallback \"Unlit/Color\" }");
+            using var compiler = new WebCompiler(false);
+            var selected = new HashSet<string>();
+            Assert.IsNull(compiler.Check(Shader, Array.Empty<string>(), selectedFallbacks: selected));
+            Assert.AreEqual(usesFallback, selected.Contains("Unlit/Color"));
+        }
+
+        [Test]
+        public void FallbackIsAShaderLevelDirective()
+        {
+            const string shader = "Shader \"Fallback\" { SubShader { Pass { CGPROGRAM\n" +
+                "#define Fallback \"Ignored\"\nENDCG\n} } Fallback \"Authored\" }";
+            Assert.AreEqual("Authored", ShaderSource.DeclaredFallback(shader));
+        }
+
+        [Test]
+        public void HeaderGuardCannotOverrideAnEnabledKeyword()
+        {
+            var keys = new HashSet<string> { "DETAIL_ON" };
+            const string code = "#ifndef DETAIL_ON\n#define DETAIL_ON 1\n#pragma target 5.0\n#endif";
+            Assert.IsEmpty(ShaderSource.Restrictions(code, keys, keys));
+            Assert.IsNotEmpty(ShaderSource.Restrictions(code, keys, new HashSet<string>()));
+        }
+
+        [Test]
+        public void FragmentTextureBudgetIncludesArrayElementsAndSkipsVertexUniforms()
+        {
+            const string text = "#ifdef VERTEX\nuniform sampler2D atlas[8];\n#endif\n#ifdef FRAGMENT\n" +
+                "uniform highp sampler2D atlas[15];\nuniform samplerCube sky;\nuniform isampler2D mask;\n#endif";
+            Assert.AreEqual(17, IntegerSamplers.FragmentTextures(System.Text.Encoding.UTF8.GetBytes(text)));
         }
 
         [Test]

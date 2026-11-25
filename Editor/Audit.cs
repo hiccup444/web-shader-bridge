@@ -377,6 +377,9 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         void ObserveSamplers(Shader shader, Material material, IEnumerable<(string name, string kind)> samplers, Shader editable)
         {
+            if (compiler.textureLimits.TryGetValue(shader, out var limits))
+                foreach (string limit in limits.OrderBy(n => n, StringComparer.Ordinal))
+                    if (!notes.Contains(limit)) notes.Add(limit);
             foreach (var (name, kind) in samplers)
             {
                 bool unsigned = kind[0] == 'u';

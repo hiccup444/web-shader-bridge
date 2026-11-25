@@ -19,10 +19,12 @@ namespace Fieldwork.WebShaderBridge.Editor
         readonly Dictionary<Shader, Shader> layouts = new Dictionary<Shader, Shader>();
         readonly Dictionary<Shader, string> layoutTags = new Dictionary<Shader, string>();
         readonly Dictionary<Shader, string> fallbacks = new Dictionary<Shader, string>();
+        readonly Dictionary<string, string> includeSources = new Dictionary<string, string>(StringComparer.Ordinal);
         readonly Dictionary<string, (string text, string[] keywords)> linkedSources = new Dictionary<string, (string, string[])>(StringComparer.Ordinal);
         readonly HashSet<string> checkingFallbacks = new HashSet<string>();
         readonly Dictionary<string, string[]> usedFallbacks = new Dictionary<string, string[]>();
         internal readonly HashSet<Shader> vertexLimit = new HashSet<Shader>();
+        internal readonly Dictionary<Shader, HashSet<string>> textureLimits = new Dictionary<Shader, HashSet<string>>();
         readonly Dictionary<(Shader, int), (string[] text, string[] linked)> authoredPrograms =
             new Dictionary<(Shader, int), (string[], string[])>();
         sealed class PassInput
@@ -31,6 +33,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             internal string program;
             internal string authored;
             internal bool backend;
+            internal bool nativeMask;
         }
         readonly bool urp;
         readonly Action<string, float> progress;
@@ -79,6 +82,11 @@ namespace Fieldwork.WebShaderBridge.Editor
                         {
                             result = null;
                             selected.Add(name);
+                            if (textureLimits.TryGetValue(fallback, out var limits))
+                            {
+                                if (!textureLimits.TryGetValue(shader, out var notes)) textureLimits.Add(shader, notes = new HashSet<string>());
+                                notes.UnionWith(limits);
+                            }
                         }
                     }
                     finally { checkingFallbacks.Remove(key); }
@@ -175,10 +183,12 @@ namespace Fieldwork.WebShaderBridge.Editor
                     string body = index >= 0 && index < regions.Count ? regions[index].text : "";
                     var programs = ShaderSource.AuthoredPrograms(body, sharedSources[donor], sub.PassCount, out var linked);
                     var input = linked[p] == null
-                        ? (text: programs[p], keywords: ShaderUtil.GetPassKeywords(layout, new PassIdentifier((uint)s, (uint)p)).Select(k => k.name).ToArray())
+                        ? (text: ShaderSource.RelocateIncludes(programs[p], AssetDatabase.GetAssetPath(donor)),
+                            keywords: ShaderUtil.GetPassKeywords(layout, new PassIdentifier((uint)s, (uint)p)).Select(k => k.name).ToArray())
                         : LinkedSource(linked[p]);
                     linkedSources[path] = input;
-                    if (!ShaderSource.ExcludesWebRenderer(input.text, platform)) return input;
+                    string expanded = ShaderSource.WithPragmaIncludes("", input.text, includeSources);
+                    if (!(ShaderSource.NativeRendererMask(expanded, "", defines) ?? ShaderSource.ExcludesWebRenderer(expanded, platform))) return input;
                 }
             }
             return linkedSources[path];
@@ -341,15 +351,18 @@ namespace Fieldwork.WebShaderBridge.Editor
                     string program = ShaderSource.WithoutComments(pass.SourceCode ?? "");
                     var link = source.linked[p];
                     var donor = link == null ? default : LinkedSource(link);
-                    string authored = link == null ? source.text[p] : donor.text;
-                    bool backend = !ShaderSource.ExcludesWebRenderer(authored, platform) && !ShaderSource.ExcludesWebRenderer(program, platform);
+                    string owner = AssetDatabase.GetAssetPath(shader);
+                    string raw = link == null ? source.text[p] : donor.text;
+                    string authored = ShaderSource.WithPragmaIncludes(owner, raw, includeSources);
+                    bool? mask = ShaderSource.NativeRendererMask(authored, owner, defines);
+                    bool backend = !(mask ?? (ShaderSource.ExcludesWebRenderer(authored, platform) || ShaderSource.ExcludesWebRenderer(program, platform)));
 #if UNITY_6000_3_OR_NEWER
                     // Linked passes can report false here even when the imported donor supplies valid GLES bytecode.
                     backend &= source.linked[p] != null && source.linked[p].EndsWith("/" + pass.Name, StringComparison.OrdinalIgnoreCase) ||
                         ShaderUtil.IsGraphicsAPISupported(layout, in id, GraphicsDeviceType.OpenGLES3);
 #endif
                     var input = new PassInput {
-                        program = program, authored = authored, backend = backend,
+                        program = program, authored = authored, backend = backend, nativeMask = mask.HasValue,
                         declared = new HashSet<string>(link != null ? donor.keywords : pass.IsGrabPass ? Array.Empty<string>() :
                             ShaderUtil.GetPassKeywords(layout, id).Select(k => k.name), StringComparer.Ordinal)
                     };
@@ -409,8 +422,8 @@ namespace Fieldwork.WebShaderBridge.Editor
                         failures.Add(label + ": WebGL 2 needs a raster fallback for geometry or tessellation stages.");
                         continue;
                     }
-                    var restrictions = ShaderSource.Restrictions(input.program, input.declared, active, platform)
-                        .Concat(ShaderSource.Restrictions(input.authored, input.declared, active, platform));
+                    var restrictions = ShaderSource.Restrictions(input.program, input.declared, active, platform, !input.nativeMask)
+                        .Concat(ShaderSource.Restrictions(input.authored, input.declared, active, platform, !input.nativeMask));
                     bool restricted = restrictions.Any(keys => keys.Length == 0 || keys.Any(active.Contains));
                     if (restricted)
                     {
@@ -452,6 +465,13 @@ namespace Fieldwork.WebShaderBridge.Editor
                         compiled++;
                         color |= drawable;
                         resources.UnionWith(IntegerSamplers.Read(result.ShaderData));
+                        int textures = IntegerSamplers.FragmentTextures(result.ShaderData);
+                        if (textures > 16)
+                        {
+                            if (!textureLimits.TryGetValue(shader, out var notes)) textureLimits.Add(shader, notes = new HashSet<string>());
+                            notes.Add(label + " declares " + textures + " fragment texture units. WebGL 2 guarantees 16. " +
+                                "Test the material on your target GPU or map it to a lighter shader.");
+                        }
                     }
                 }
                 if (urp && !passIndex.HasValue && failures.Count == 0 && !renderers.All(r => (r & color) != 0))

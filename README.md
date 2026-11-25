@@ -18,7 +18,7 @@ If a shader compiles but looks wrong in the browser, expand **Fallback options**
 
 ## Install and build
 
-1. Install Web Build Support for your editor and download the [0.2.1 package](https://github.com/hiccup444/web-shader-bridge/raw/refs/heads/main/Releases~/0.2.1/com.fieldwork.web-shader-bridge-0.2.1.tgz). In Package Manager, choose **Install package from tarball** and select the downloaded file.
+1. Install Web Build Support for your editor and download the [0.2.2 package](https://github.com/hiccup444/web-shader-bridge/raw/refs/heads/main/Releases~/0.2.2/com.fieldwork.web-shader-bridge-0.2.2.tgz). In Package Manager, choose **Install package from tarball** and select the downloaded file.
 2. In **File > Build Profiles**, switch to **Web**. Use the default WebGL 2 graphics API or select OpenGLES3. Add your scenes to the profile.
 3. Open **Tools > Web Shader Bridge** and click **Scan**. Each material lists its shader and the asset roots that bring it into the build. Loose project prefabs appear for review. An issue in a loose prefab becomes a build error when a scene, Resources asset or registered root uses it.
 4. Click **Preview**. Review the pass edits and material mappings. Expand an unresolved shader to see its materials. **Shader rule** opens a reusable mapping. **Material rule** opens an override for that asset. Choose the fallback under **Rules and dynamic assets**, then preview again.
@@ -61,6 +61,8 @@ The bridge loads approved original and replacement material assets before the fi
 For URP, each enabled Web quality level needs a configured renderer with a drawable color pass. The Universal Renderer accepts forward passes, the 2D Renderer accepts `Universal2D`, and both accept untagged or `SRPDefaultUnlit` passes. The audit follows scene camera renderer selections and culling masks. Enabled Full Screen Pass and Render Objects features use their selected pass index. If a script enables a feature or changes its material at runtime, preview that material with **Draw by pass index** and test it in the player.
 
 Windows imports an empty table and uses the original shaders. Canceling an audit discards its preview. Apply atomically replaces one generated plan. Applying after a rule or root is removed drops obsolete entries and their imported subassets. Shader inputs, active keywords and mapping changes can require another approval. Edits to matching material values update the replacement on import. After upgrading from 0.1, preview and apply the existing mappings once.
+
+If Preview reports a high fragment texture count, test the material on the target GPU. For a shader family with a Lite version, choose that shader as the Web fallback and map the material's color and main texture. Preview shows the resulting property mappings before Apply.
 
 ## Batch mode
 

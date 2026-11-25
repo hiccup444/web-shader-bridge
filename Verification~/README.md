@@ -21,3 +21,13 @@ Use `--pipeline urp` for URP 17.0.4. The runner imports the tarball, checks the 
 For the Addressables check, install Addressables 2.7.6 in a third sample project. Copy `Addressables~/AddressableProbe.cs` into the verification Editor assembly and `Addressables~/CatalogPlayerProbe.cs` into `Assets/Verification`. Add Editor assembly references to `Unity.Addressables`, `Unity.Addressables.Editor` and `Unity.ResourceManager`. Run `ReleaseProbe.Import`, `ReleaseProbe.Prepare`, `AddressableProbe.Run` and `ReleaseProbe.Build`. The content build checks that catalog-only materials stay outside the player audit and keep their source bytes. Run `node Browser~/smoke.mjs <project> ADDRESSABLE_WEB` to load the built catalog by address and check a rendered pixel.
 
 With HDRP installed in another project, run `UnsupportedProbe.Run` to check the diagnostic for its pipeline asset.
+
+## Conditional renderer tests
+
+Run the native comparison in a fresh project with Unity 6000.0.65f1 and Chrome installed.
+
+```text
+python Conditional~/verify.py --editor <Unity.exe> --package <release.tgz> --project <empty-project> --output <result-directory>
+```
+
+The first build has no bridge installed. Each shader draws red for its primary pass or green for its declared fallback. The second Editor run installs the tarball and compares the audit with the recorded pixels. A mismatch exits with an error and leaves the per-shader results in `conditional-native.json`.
