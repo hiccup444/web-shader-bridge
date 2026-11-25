@@ -1,0 +1,280 @@
+{
+  "uts": {
+    "repository": "unity3d-jp/UnityChanToonShaderVer2_Project",
+    "revision": "add3a5afb97f7cc62393b6d63f91ce2525d3ebbb",
+    "upstream": {
+      "Assets/Toon/Shader/Tess/Toon_DoubleShadeWithFeather_Tess.shader": "2e79bdf6d621e91933c9efac3f3047ef5ab23223",
+      "Assets/Toon/Shader/Tess/Toon_DoubleShadeWithFeather_Tess.shader.meta": "e0356129cfc9b7722a56398ab3f4013bd442852a",
+      "Assets/Toon/Shader/Tess/UCTS_DoubleShadeWithFeather_tess.cginc": "27425192d6ca4830923702d4b07e06ff726bc23d",
+      "Assets/Toon/Shader/Tess/UCTS_DoubleShadeWithFeather_tess.cginc.meta": "f756180fed3e55109ba1dd965691c733af008217",
+      "Assets/Toon/Shader/Tess/UCTS_Outline_Tess.cginc": "786a0a0016878764b64cf5392d7121611f6e0f3a",
+      "Assets/Toon/Shader/Tess/UCTS_Outline_Tess.cginc.meta": "e5dbde2c0df52d725365383ad10cd2c16bce485a",
+      "Assets/Toon/Shader/Tess/UCTS_ShadingGradeMap_tess.cginc": "8b9290779c638b44d026c7d39662be08ad10b4ad",
+      "Assets/Toon/Shader/Tess/UCTS_ShadingGradeMap_tess.cginc.meta": "69853548b46ee2da31eadb9d79d42caec8a577e7",
+      "Assets/Toon/Shader/Tess/UCTS_ShadowCaster_Tess.cginc": "51bae22b6b6904dd5def00a9d5407a6e2f011aa3",
+      "Assets/Toon/Shader/Tess/UCTS_ShadowCaster_Tess.cginc.meta": "57bf9042065881a6d99dafdaf30164c3cdcc6e3e",
+      "Assets/Toon/Shader/Tess/UCTS_Tess.cginc": "0c85a01ffdf3760e5ca226d81f38b3d8666a908c",
+      "Assets/Toon/Shader/Tess/UCTS_Tess.cginc.meta": "8be1c503a9a65bf2606504f251bb472e2bede324",
+      "Assets/Toon/Shader/Toon_DoubleShadeWithFeather.shader": "a096a59a22b47a7336c80b0dd5a6c457406078a3",
+      "Assets/Toon/Shader/Toon_DoubleShadeWithFeather.shader.meta": "00f7b9df9f4d4b8a5ea215d4e9a6a079bfbbf289",
+      "Assets/Toon/Shader/Toon_DoubleShadeWithFeather_Clipping.shader": "35e8e759c0825d8863f44fbda80317a526d81788",
+      "Assets/Toon/Shader/Toon_DoubleShadeWithFeather_Clipping.shader.meta": "5bf0bd75d8ca07b93e995b8c5618389052cdd295",
+      "Assets/Toon/Shader/UCTS_DoubleShadeWithFeather.cginc": "408a6a97d6e7d1ab2679f07081dbcd516f62bbcb",
+      "Assets/Toon/Shader/UCTS_DoubleShadeWithFeather.cginc.meta": "40cc38c0c51797dd7cf81b0ada37b53b4efb8fa3",
+      "Assets/Toon/Shader/UCTS_Outline.cginc": "c7952880256a72a6586cc473b1dbb3ef9fff3bfe",
+      "Assets/Toon/Shader/UCTS_Outline.cginc.meta": "fe035242d87f3922950c30d8e214ac6e609a8f3f",
+      "Assets/Toon/Shader/UCTS_ShadingGradeMap.cginc": "3075c52426bea90acb64037adc464f527e681b6a",
+      "Assets/Toon/Shader/UCTS_ShadingGradeMap.cginc.meta": "f419e08927bf0c171a9bffacabf456b9e1b52883",
+      "Assets/Toon/Shader/UCTS_ShadowCaster.cginc": "473ed5db4d43005061cc7846076b4de7c05a9fcb",
+      "Assets/Toon/Shader/UCTS_ShadowCaster.cginc.meta": "25c68c24a8b9e316b6db022b1a23f9eccd2e9c5c"
+    }
+  },
+  "delt": {
+    "repository": "Delt06/urp-toon-shader",
+    "revision": "6981f7dc931b53a0bd797725f4dac30b824041d7",
+    "upstream": {
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/Fur/ToonShaderFur.shader": "2b69bfee60dfa86885ec1dd7d6f89291b96a2332",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/Fur/ToonShaderFur.shader.meta": "3aa27d322989afbd7897881018cb0ad0ec194566",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/InvertedHullOutline.shader": "704e99702e0a6befd58d0edd3d6776208b9a865f",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/InvertedHullOutline.shader.meta": "74458b2afda20b2b8a78faabe2edd286af4aa2d4",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShader.shader": "565e560f6767c1cc06fa00c31d89f1b657709bda",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShader.shader.meta": "8c4b54a39321fc66945fab312abea4cd1747083c",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderAlbedo.hlsl": "f3c216ccbe85b6b3daff03f2150c032dba7b7a6d",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderAlbedo.hlsl.meta": "a7856ec336d1fca9d886de30a568b990575e580b",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderDepthNormalsPass.hlsl": "d7014e67993d4260bfcc098e86ed71e48a64bbf6",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderDepthNormalsPass.hlsl.meta": "9da2225944dd70e48b31cfb8c1be19fb7e29a4fa",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderDepthNormalsPass_AppData.hlsl": "8bfaad8625993cbcc0d835276ae0f9d45d52d9b1",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderDepthNormalsPass_AppData.hlsl.meta": "24e05abb23ca4c938ef054aa31610734227a7d44",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderDepthOnlyPass.hlsl": "d1b44ac5842eab12c1d6242a0d54421cf97590cd",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderDepthOnlyPass.hlsl.meta": "4886bf822c2abf8fb86ae78a60de77f3118a891f",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderDepthOnlyPass_AppData.hlsl": "2c7169ec67e5b32fe7e68548b2b2c41009d9f60f",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderDepthOnlyPass_AppData.hlsl.meta": "1eeed1ac19152613ede234ac34fef177ed5f6580",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderForwardPass.hlsl": "fadf584f7714afc9b8d96c9a2534b89d27f5b1c2",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderForwardPass.hlsl.meta": "ce75871b014925c28724b76c2df6ad1f0357fe34",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderForwardPass_AppData.hlsl": "12a5dd944e44d62edcfbc9687cac245c4788956e",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderForwardPass_AppData.hlsl.meta": "fd6657cb714c84810212c89d586215494939c466",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderInput.hlsl": "c5a41c6afbf40de810f67e5b432883d51ce5d1df",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderInput.hlsl.meta": "f4d6f51dd6951c66599f606418250573c20d626a",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderInstancing.hlsl": "87b70bcaec2b4bbb53b0908291b0e0600d63db56",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderInstancing.hlsl.meta": "f018f527c64f75989038a23ccc48b080a8b23dde",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderLite.shader": "f3b955f3c974df7718b4eba66b01a2ccddfa2240",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderLite.shader.meta": "79d6113b5a74234b05ebc13f568ebc246c5b13e9",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderLiteForwardPass.hlsl": "33390fba89d6f1c907e52e894462c237910c5bcf",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderLiteForwardPass.hlsl.meta": "1457147f581e8872769708d788388fe4e5b1518d",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderLiteInput.hlsl": "752766497016895a2aa54dab085e57185344409f",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderLiteInput.hlsl.meta": "81164944c4d9fcb90b1ae405807018227be07e35",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderMetaPass.hlsl": "a767cd6acca0a54efea9b5acd46f7b871dd554da",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderMetaPass.hlsl.meta": "8ae0e4e7f329bf3a68658a2f6f477f69c312645a",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderReflections.hlsl": "08fd981c928beb12a27ae15c1d594f8930c9c4b2",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderReflections.hlsl.meta": "8dcc348a72e3822bf4b60a317ce9bee7572d089f",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderShadowCasterPass.hlsl": "28af783814d910431ad042815f979b5b2b5a1f74",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderShadowCasterPass.hlsl.meta": "2de36ae9af2d346f77f594a363d7fd763f7a61fd",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderShadowCasterPass_AppData.hlsl": "146a187a3a9da7e16784ab0b0f787d900258c23c",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderShadowCasterPass_AppData.hlsl.meta": "cbc7c7c32ac7e9118b35ae5ceb2a63df865a46b2",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderUtils.hlsl": "a65d91673e8df64fe7dd5ac691fff8c3fbf53798",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderUtils.hlsl.meta": "ee9d93d20d59e6e502bef87bf66a8258878fe10d",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderUtilsV2f.hlsl": "a89a1676138cde4275928591ad8caf933c60e94c",
+      "Packages/com.deltation.toon-shader/Assets/DELTation/ToonShader/Shaders/ToonShaderUtilsV2f.hlsl.meta": "29b2e91555c4683f4c54c047d2b9ca29c5e04cd3"
+    },
+    "presets": {
+      "Assets/Graphics/_External Assets/Animated Mech Pack - March 2021/Textures/Mike_Texture.png": "37b966ed4a9f9cf33d5992e6a522567f56ad4f50",
+      "Assets/Graphics/_External Assets/Animated Mech Pack - March 2021/Textures/Mike_Texture.png.meta": "1ea9ff5e92ba83d414c5b6660961015e85650f8b",
+      "Assets/Graphics/Materials/Additional Light Shadows/Additional Light Shadows (Sphere).mat": "d7190b050bdbc6a0ea2aa031275f0883b435e11a",
+      "Assets/Graphics/Materials/Additional Light Shadows/Additional Light Shadows (Sphere).mat.meta": "6d82c13ca6b7cdbf4a8314bd105a6c7028735584",
+      "Assets/Graphics/Materials/Emissive.mat": "d71927ea5538c5024b5d940cfc57a83e6ff760a2",
+      "Assets/Graphics/Materials/Emissive.mat.meta": "d38b06c6d9d26030bfb1d220bfdea430d16ead0e",
+      "Assets/Graphics/Materials/Mike (Instanced).mat": "037ad7f4d73214399ef280ba5c1f90aae87ed42a",
+      "Assets/Graphics/Materials/Mike (Instanced).mat.meta": "07f8e191d05e15f1dee88aea6a588bb7f52e8b38",
+      "Assets/Graphics/Materials/Mike (Lite).mat": "8975b158fd6e2b501bbf3f8526a9d528674c26a1",
+      "Assets/Graphics/Materials/Mike (Lite).mat.meta": "2c2368ce4ebaa9384d7c7c9f0cbe3349133097b2",
+      "Assets/Graphics/Materials/Mike.mat": "cba67a67914f170109901d2c3044c5d70ae0d157",
+      "Assets/Graphics/Materials/Mike.mat.meta": "f3985ebe7e10ceb78948e7571898d3b4c744cc71",
+      "Assets/Graphics/Materials/Pure Shadow Color.mat": "2d7cb5bd683aefd9c1666a34c9a084260a6c510c",
+      "Assets/Graphics/Materials/Pure Shadow Color.mat.meta": "8f1ee5d426fc41e0bde6c398a24383628a288f0f",
+      "Assets/Graphics/Materials/Simple (Env enabled).mat": "eee69dc7121a54eb05bc2e803e0636fb239c5d12",
+      "Assets/Graphics/Materials/Simple (Env enabled).mat.meta": "b6aeda39389b47f199a581621683e5d0b74547b1",
+      "Assets/Graphics/Materials/Specular/Specular_Toon_Cel.mat": "335d78c31eae6e125387cbbd4e15cebff487be88",
+      "Assets/Graphics/Materials/Specular/Specular_Toon_Cel.mat.meta": "f8a1b47fdad9babf08e369bace59e57dda515c9f",
+      "Assets/Graphics/Materials/Specular/Specular_Toon_Smooth.mat": "59c4f2d4c465354e5bf45339aa7a02b2f370a25e",
+      "Assets/Graphics/Materials/Specular/Specular_Toon_Smooth.mat.meta": "cd38b0656525516aba5e286fcac88c9087afe4fe",
+      "Assets/Graphics/Materials/Transparent.mat": "b64d082439371dba129949bcd3ff09bc69a6d996",
+      "Assets/Graphics/Materials/Transparent.mat.meta": "270638bfd80cc293f48e45d8980a50bfa9aec434",
+      "Assets/Graphics/Shaders/Toon Shader Custom (Instanced).shader": "e87985c2ccc6bb5bcced9592c5b12b39bfcb5f1d",
+      "Assets/Graphics/Shaders/Toon Shader Custom (Instanced).shader.meta": "ba9b033659356510e96fe57643b55625edc81e1e",
+      "Assets/Graphics/Textures/ramp.png": "d82002c2bba68458df46314003e6e3198dcec3db",
+      "Assets/Graphics/Textures/ramp.png.meta": "07754bc8f8b740d8df5e06c122b916e6a28508e1"
+    }
+  },
+  "cyan": {
+    "repository": "Cyanilux/URP_ShaderGraphCustomLighting",
+    "revision": "92b8718f8537a45a831d14b87099879bf006c885",
+    "upstream": {
+      "CustomLighting.hlsl": "3ceafaa4f80d784fc74d6833b78a71c0d61f99de",
+      "CustomLighting.hlsl.meta": "b527b4e5e587297702062ebbb083893fdb58945b",
+      "Examples/ShadowReceiver.shadergraph": "dc32d70832a0229a3df4fde1ec5a5d7709ba07fe",
+      "Examples/ShadowReceiver.shadergraph.meta": "60b09fc520af455470c51b2fc0d7e77164b9ca21",
+      "Examples/Toon.shadergraph": "61c719ddcb4c5770170173e83744a1d21d325aad",
+      "Examples/Toon.shadergraph.meta": "6a76052e946299232594c7aaa624687bb76207f8",
+      "SubGraphs/Additional Lights.shadersubgraph": "d97ba07eead1e4b5adda1ba15febce95c1a79fa4",
+      "SubGraphs/Additional Lights.shadersubgraph.meta": "4b8c658bf95b7feccde51d2aadcbe33900d65639",
+      "SubGraphs/Deprecated/Ambient SampleSH.shadersubgraph": "d9c31b7ed8bed4198bd25902d8300edd43e04af5",
+      "SubGraphs/Deprecated/Ambient SampleSH.shadersubgraph.meta": "eb0d771060566947397e27ee6c54fe99d2acc818",
+      "SubGraphs/Deprecated/Blinn Phong Specular.shadersubgraph": "b4e115e0b7ffa6ebc599dbabcfe69ff92d11f2ff",
+      "SubGraphs/Deprecated/Blinn Phong Specular.shadersubgraph.meta": "94e81c1c816fb0f4185ddbe2e9b67d7d99ade68d",
+      "SubGraphs/Deprecated/Phong Specular.shadersubgraph": "7f44a98237df95ffc9895c1d2f1dd9b2a749d2df",
+      "SubGraphs/Deprecated/Phong Specular.shadersubgraph.meta": "eb6d7fd84fca2c40b3153f5ca28b7ee997ac6465",
+      "SubGraphs/Main Light Cookie.shadersubgraph": "658825b67fe54ad09fc0bd639797c4ebce6bb82d",
+      "SubGraphs/Main Light Cookie.shadersubgraph.meta": "db383a6c99a98eace962bc53812017c54171986c",
+      "SubGraphs/Main Light Diffuse.shadersubgraph": "ae1a0c3ff0a044217fc059655f1de9cc1dd874d5",
+      "SubGraphs/Main Light Diffuse.shadersubgraph.meta": "e7be86d8937e162a53661f6eebde340f88b626be",
+      "SubGraphs/Main Light Layer Test.shadersubgraph": "543ab729cf839e294e2ec78c8e48908bb9aa622e",
+      "SubGraphs/Main Light Layer Test.shadersubgraph.meta": "67731197cac213d87a84711c524aced4ef970599",
+      "SubGraphs/Main Light Shadows.shadersubgraph": "02a0932018bbd91c85cc1478de52bdf5809386b2",
+      "SubGraphs/Main Light Shadows.shadersubgraph.meta": "5f59295aa0a3dff6de6ec401e668e58552638c4e",
+      "SubGraphs/Main Light Specular Highlights.shadersubgraph": "b5ea01faf8772e68d0f7ece338b720e6b3e0989f",
+      "SubGraphs/Main Light Specular Highlights.shadersubgraph.meta": "d6d84ae2c7cc8f31530ae9954d0494a72e072946",
+      "SubGraphs/Main Light.shadersubgraph": "8a18bd6aa42f7e9aa5b1f72c8e8831cd7b79a67b",
+      "SubGraphs/Main Light.shadersubgraph.meta": "fda565a8cd3fc2b7bc7ef5f3fe9954e0345f5d69",
+      "SubGraphs/Mix Fog.shadersubgraph": "865820cf99190a009af400c75beed59b66b6c2a3",
+      "SubGraphs/Mix Fog.shadersubgraph.meta": "ce5c4082170af520accd863929fb5b562a71681f",
+      "SubGraphs/Sample Shadowmask.shadersubgraph": "7fb7a3fe3fc7e8789c3db009f238d3be546267de",
+      "SubGraphs/Sample Shadowmask.shadersubgraph.meta": "391265c9b978c7dc71b2a083aa2520e3174e58ea",
+      "SubGraphs/Subtractive GI.shadersubgraph": "ac5800838c305201c73b98b64bd6cbeb5a7f9d4e",
+      "SubGraphs/Subtractive GI.shadersubgraph.meta": "7e9a4d7fdb3b3817a965bcb47bc11d8c11179ba6"
+    }
+  },
+  "tri": {
+    "repository": "keijiro/StandardTriplanar",
+    "revision": "33544a08761f8f028f5e76785c697ad3df7370e4",
+    "upstream": {
+      "Assets/Triplanar/Shaders/StandardTriplanar.shader": "87d39255aeb6e157cef36aad348f689af84fd3c3",
+      "Assets/Triplanar/Shaders/StandardTriplanar.shader.meta": "dab836a088e7c5222a92ea44cae0a11777cd399c"
+    },
+    "presets": {
+      "Assets/Materials/Triplanar Concrete.mat": "ddb74a32ffbc340dae7399ddff4ec12526e4b4e3",
+      "Assets/Materials/Triplanar Concrete.mat.meta": "1171297b8efd3cc211882033c9a4bc965465cabe",
+      "Assets/Materials/Triplanar Tile.mat": "4770fd0e865b6c10d0c93f556d79dec52235db31",
+      "Assets/Materials/Triplanar Tile.mat.meta": "3dde47ba4a0d0fa9979c45b16f7f81ad0ad260f2",
+      "Assets/Textures/Concrete Albedo.tga": "4220c514c7b4d203bd1060311ff336b4979052e4",
+      "Assets/Textures/Concrete Albedo.tga.meta": "8e3cc430f987f5d9c147584fe49bd910817e8931",
+      "Assets/Textures/Concrete AO.tga": "0c7fec488db268d2c9ec8d1bdd002eb411aa2cdc",
+      "Assets/Textures/Concrete AO.tga.meta": "92e96d7d7a5518584ad665ff392bf5641f6eb384",
+      "Assets/Textures/Concrete Normal.tga": "c09ef35bb3d55987dd744f45486edc4d058d0444",
+      "Assets/Textures/Concrete Normal.tga.meta": "6f3e56aeb195a50a225f72c68f6e8512a04e6c7d",
+      "Assets/Textures/Tiles Albedo.tga": "c3caa545c1d22d49edbc88440e1276e21ac678a7",
+      "Assets/Textures/Tiles Albedo.tga.meta": "94023e07b04d2b994a727e511ba0da35f77fae28",
+      "Assets/Textures/Tiles AO.tga": "fae5ac60fcb742c85414730ce1d06161437743af",
+      "Assets/Textures/Tiles AO.tga.meta": "7f5be6aa96c7a10b6defcb320d84da08859d6ca4",
+      "Assets/Textures/Tiles Normal.tga": "d657e9a96284f93995050edd138d5a39152f0afc",
+      "Assets/Textures/Tiles Normal.tga.meta": "2aafeccb1a1b8990aa530f773b7c593cc15a1f0f"
+    }
+  },
+  "water": {
+    "repository": "bmjoy/shader-water-unity",
+    "revision": "a8d1ac2dac37200120e1b2b86414dd073df49141",
+    "upstream": {
+      "Assets/Shaders/DepthFade.shadersubgraph": "69c0fc1b5a6058e2cb422f06c2c8d0738d84c96e",
+      "Assets/Shaders/DepthFade.shadersubgraph.meta": "0c6c67c63b6cde028f01e30b83f029ceda0bb8ff",
+      "Assets/Shaders/UVMovement.shadersubgraph": "75e83810455caaa4ee88cb81ac31c86de0a48afc",
+      "Assets/Shaders/UVMovement.shadersubgraph.meta": "5950c74ebd72a5b8787b0c2bf00e5890211ca98f",
+      "Assets/Shaders/Water.shadergraph": "04c6087614050874de55604775adf4f8868e0d19",
+      "Assets/Shaders/Water.shadergraph.meta": "f47d233651d8af0d97f6c0191c8b4321a29d2577"
+    },
+    "presets": {
+      "Assets/Materials/Water.mat": "a9029ec4b415d412571cf8814554f663162105d3",
+      "Assets/Materials/Water.mat.meta": "02e5a6e1995fd2fec39c53c1357f11f66710eef2"
+    }
+  },
+  "sprite": {
+    "repository": "danielshervheim/unity-stylized-water",
+    "revision": "d209d15bd8af8404b55c149ea3e9d8e1b7d453b3",
+    "upstream": {
+      "Assets/Stylized Water/Shaders/ShadowUtilities.cginc": "84ecb14ab9a543c65d8a4181a221c2c8805bfc8c",
+      "Assets/Stylized Water/Shaders/ShadowUtilities.cginc.meta": "753fe22de6635db15d8646d0feb9dfc168e3869f",
+      "Assets/Stylized Water/Shaders/Stylized Water.shader": "997f8623c1889ab06bc5b392edd59b05131d0feb",
+      "Assets/Stylized Water/Shaders/Stylized Water.shader.meta": "221f441644a1680da4a14501174f9469c4d050b4",
+      "Assets/Stylized Water/Shaders/WaterUtilities.cginc": "c1ec10a1ce2bc96bf9ba1c18ac2dd4b9179b2c78",
+      "Assets/Stylized Water/Shaders/WaterUtilities.cginc.meta": "5ef00d24be1d10b16aabf0ee8db1ac41034f1575"
+    },
+    "presets": {
+      "Assets/Stylized Water/Materials/Stylized Water 1.mat": "e6d9dfad765cd19f04c5d78d02c87989edefae9f",
+      "Assets/Stylized Water/Materials/Stylized Water 1.mat.meta": "58d0e62d2b162edde7a7c455c190b6a0c0d95ca7",
+      "Assets/Stylized Water/Materials/Stylized Water 2.mat": "a09e834b2e657cfe59b624ad686eec0cb37cce9a",
+      "Assets/Stylized Water/Materials/Stylized Water 2.mat.meta": "4fbbebf432df674e6ca092d17db69da7a5ff9c05",
+      "Assets/Stylized Water/Materials/Stylized Water 3.mat": "3f9bd0ed1f6ef30188ab90debeb8c8677e66c921",
+      "Assets/Stylized Water/Materials/Stylized Water 3.mat.meta": "2d4fe3533c53cf1e9ce2d1d7a70e8e01b9a4d4b0",
+      "Assets/Stylized Water/Textures/CausticsShallow.jpg": "1d715fd564ed0f01fbb3c666e5c2acd16cd22f24",
+      "Assets/Stylized Water/Textures/CausticsShallow.jpg.meta": "ca049b30dd3be46f85273915e3b4849f47eea4b8",
+      "Assets/Stylized Water/Textures/SeaPattern.TGA": "70d73855082c39418ea36a65837c148af8a8ce7a",
+      "Assets/Stylized Water/Textures/SeaPattern.TGA.meta": "8a284d3ec8ff9d06fecc664944ac99852fec3f41"
+    }
+  },
+  "grass": {
+    "repository": "IronWarrior/UnityGrassGeometryShader",
+    "revision": "efd2eb0d2962be0abdc36cc3fa3fc85b70da6e25",
+    "upstream": {
+      "Assets/Grass.shader": "cf085c0ac306ee7b4c1d3b59b03dfd7763b5d186",
+      "Assets/Grass.shader.meta": "39d45bada966092a3039cf568b82d4448db78f41",
+      "Assets/Shaders/CustomTessellation.cginc": "85f4c7c02d829f032c398c6e4b2f2d0e278faf08",
+      "Assets/Shaders/CustomTessellation.cginc.meta": "fdbf9dfd1e614c6a86d7313fe976aed0c59b5bf9",
+      "Assets/Shaders/TessellationExample.shader": "ac048e96d2b2ea8315cace8680d9e89654460bda",
+      "Assets/Shaders/TessellationExample.shader.meta": "ccd7063e2d9e1eb61a5b4e2fc2fec4a38260f9f5"
+    }
+  },
+  "ui": {
+    "repository": "mob-sakai/UIEffect",
+    "revision": "95500b6c7301d0d8f5cf395ef7311effc0c55196",
+    "upstream": {
+      "Packages/src/Shaders/UIEffect.cginc": "ff49f449ae4e3962fe67a6e99412f904327099f5",
+      "Packages/src/Shaders/UIEffect.cginc.meta": "aa9102f5d1556c855c8dc98dc98e2041f9331b47",
+      "Packages/src/Shaders/UIEffect.shader": "fe842680859adf0b3706facde37daffe1916b00e",
+      "Packages/src/Shaders/UIEffect.shader.meta": "f476fb68fdbec0e8637a5594ae62ee5ea1d64d12"
+    }
+  },
+  "glitch": {
+    "repository": "keijiro/KinoGlitch",
+    "revision": "e102950361c260aba8967d55f14212b5a70f4cce",
+    "upstream": {
+      "Assets/Kino/Glitch/Shader/AnalogGlitch.shader": "a0ab0ecef6aacff39a2b346c9344aedf3adf989d",
+      "Assets/Kino/Glitch/Shader/AnalogGlitch.shader.meta": "3c7c726572f27d526cffee959062bece2a45dfec",
+      "Assets/Kino/Glitch/Shader/DigitalGlitch.shader": "e79348ae800481b38669f4d203caeeaaaf1ba2e2",
+      "Assets/Kino/Glitch/Shader/DigitalGlitch.shader.meta": "5fa94c1435c879fc98e16ad953c42e8f2fc29125"
+    }
+  },
+  "mask": {
+    "repository": "mob-sakai/SoftMaskForUGUI",
+    "revision": "8e5e5318cf0b8f30a491ae7fe5973bb32570f108",
+    "upstream": {
+      "Packages/src/Shaders/Hidden-UI-Default-SoftMaskable.shader": "1c12b3a66ca0d9a206d2237ffe0947f56bb4cdfb",
+      "Packages/src/Shaders/Hidden-UI-Default-SoftMaskable.shader.meta": "6326867d0b1cad622a141cade5f48baf98ca5362",
+      "Packages/src/Shaders/Hidden-UI-SoftMask.shader": "c45ff76e6e265d72fe2841ff81ab2d8ac858cb53",
+      "Packages/src/Shaders/Hidden-UI-SoftMask.shader.meta": "aa259033ef8435acd128d04afce878355218f3c1",
+      "Packages/src/Shaders/Hidden-UI-TerminalMaskingShape.shader": "870d591f0204c690438ae61b996742430fe5fbff",
+      "Packages/src/Shaders/Hidden-UI-TerminalMaskingShape.shader.meta": "f0678aa8cb43634ae356fde2abca6be41e820aa7",
+      "Packages/src/Shaders/SoftMask.cginc": "016eead9a4d498311fd621909668b96a760530a7",
+      "Packages/src/Shaders/SoftMask.cginc.meta": "fb793f3ec4710e9a2a9a1fc1e4c3397c3d680140"
+    }
+  },
+  "toon": {
+    "repository": "IronWarrior/UnityToonShader",
+    "revision": "4095d68736e5051d6ebba32210863385bc858017",
+    "upstream": {
+      "Assets/Demo/Shaders/ShadowReceiver.shader": "89ba42a685edde3dac9eb86ccebfea7e89f71737",
+      "Assets/Demo/Shaders/ShadowReceiver.shader.meta": "21aae37dad0933103cfebe06909ecbea4cf39370",
+      "Assets/Demo/Shaders/ToonComplete.shader": "ad3669f0dac3c290d59988f8469b1fb8918e5967",
+      "Assets/Demo/Shaders/ToonComplete.shader.meta": "57c245092175789f163f26c3c84dc011c394b4e0",
+      "Assets/Toon.shader": "c17c866c911e725e7010b8232be4831a7fc938d2",
+      "Assets/Toon.shader.meta": "a068e7f19ea6b7a3d3b2cbc45caa40653899e290"
+    }
+  },
+  "poi": {
+    "repository": "poiyomi/PoiyomiToonShader",
+    "revision": "d06bec7815cb9cb58fd345ff58bb45dc7b7359b2",
+    "upstream": {
+      "_PoiyomiShaders/Shaders/10.0/Toon/Poiyomi Toon.shader": "49a7eeef3e3a58ddf9d34ced8e0b45f7c5c4678f",
+      "_PoiyomiShaders/Shaders/10.0/Toon/Poiyomi Toon.shader.meta": "7ef22dbf4a6f3dfaef103d612345b71c0aa14210",
+      "_PoiyomiShaders/Shaders/9.3/Toon/Poiyomi Toon.shader": "44af8a594c7c4ec01e386dd22a221d8e5e756a26",
+      "_PoiyomiShaders/Shaders/9.3/Toon/Poiyomi Toon.shader.meta": "9b7ea9e1c24bae72fd48b1e284ffb0178e4781fb"
+    }
+  }
+}

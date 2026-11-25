@@ -1,0 +1,1 @@
+{"name":"Fieldwork.WebShaderBridge.Editor.Tests","rootNamespace":"Fieldwork.WebShaderBridge.Tests","references":["Fieldwork.WebShaderBridge.Editor","Fieldwork.WebShaderBridge"],"optionalUnityReferences":["TestAssemblies"],"includePlatforms":["Editor"]}

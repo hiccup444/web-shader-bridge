@@ -1,0 +1,15 @@
+# Release fixture
+
+Use disposable projects. These helpers set build scenes and graphics settings, create test assets, and write players under `Players`.
+
+1. Create empty Unity 6000.0.65f1 projects for Built-in and URP. Install URP 17.0.4 in the URP project. Add the release tarball, the Physics module for the sample quads and Unity Test Framework 1.6.0. Add the package to the manifest's `testables` array.
+2. Copy this folder's `Editor` directory and `PlayerProbe.cs` to `Assets/Verification`.
+3. Start Unity in separate batch invocations for `ReleaseProbe.Import`, `ReleaseProbe.Prepare` and `ReleaseProbe.Build`. Prefix each method with `Fieldwork.WebShaderBridge.Verification.`. Use `-batchmode -quit -buildTarget WebGL -projectPath <project> -executeMethod <method> -logFile <log>`. Import and Prepare run on separate editor starts so the sample assembly can compile.
+4. Run the package's Edit Mode tests. Open the Web player through HTTP. The runtime probe logs the graphics API, shared material identity result and shader names. With Node 22 and Chrome, `node smoke.mjs <project>` in `Browser~` serves the player on loopback and captures `browser.png`. Set `CHROME_PATH` for a different executable. Run `python pixels.py <project>` with Pillow to check the three color regions.
+5. Run `ExtraChecks.Run` for registered prefabs, shared material variants, stale approvals, repeated Apply and guarded compute. Run `CompilerFailureProbe.Run` for a real compiler failure and a shader that keeps one working keyword variant. `ReleaseProbe.CheckFailure` requests a build with a missing fallback and checks the rejection.
+6. To interrupt a build, create an empty `Library/interrupt-web-build` file. Run `ReleaseProbe.Build`. When `Library/interrupt-web-build.ready` appears, terminate that test editor. Remove both marker files and run the same build again.
+7. Run `ReleaseProbe.Build` with `-buildTarget Win64` and launch `Players/Windows/Cards.exe`. Its probe checks the source shader names and exits. Compare hashes of the imported sample before and after the build sequence.
+
+For the Addressables check, install Addressables 2.7.6 in a third project and copy the script in `Addressables~` into the verification Editor assembly. Add assembly references to `Unity.Addressables`, `Unity.Addressables.Editor` and `Unity.ResourceManager`. Run `ReleaseProbe.Import`, then `AddressableProbe.Run`. The fixture builds a catalog-only Web material and checks its source bytes and the player audit's scope.
+
+With HDRP installed in another project, run `UnsupportedProbe.Run` to check the diagnostic for its pipeline asset.

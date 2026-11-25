@@ -1,0 +1,143 @@
+using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
+using UnityEditor.Rendering;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Fieldwork.WebShaderBridge.Editor
+{
+    public static class WebBuild
+    {
+        public static void Scan() => Check(Audit.Run(Inventory.Scenes(), false, true));
+        public static void Preview() => Check(Audit.Run(Inventory.Scenes(), true, true));
+
+        // CI can validate and consume a reviewed plan without accepting new proposals.
+        public static void Verify() => Verify(Inventory.Scenes());
+
+        internal static void Check(Audit audit)
+        {
+            if (audit.errors.Count > 0)
+                throw new BuildFailedException(string.Join("\n\n", audit.errors) + "\nFull report: Library/WebShaderBridge/audit.txt");
+            Debug.Log("Web Shader Bridge: " + audit.recipe.entries.Count + " substitutions. Report: Library/WebShaderBridge/audit.txt");
+        }
+
+        internal static void Apply(Audit reviewed)
+        {
+            Check(reviewed);
+            var current = Audit.Run(Inventory.Scenes(), true, true);
+            Check(current);
+            string text = current.recipe.Json();
+            if (text != reviewed.recipe.Json()) throw new InvalidOperationException("Inputs changed. Preview again before applying.");
+            if (File.Exists(Recipe.PathName))
+            {
+                string old = File.ReadAllText(Recipe.PathName);
+                if (JsonUtility.FromJson<Recipe>(old)?.owner != Recipe.Owner)
+                    throw new IOException("The plan path is occupied by another file: " + Recipe.PathName);
+                if (old != text) Recipe.Write(Recipe.PathName, text);
+            }
+            else if (current.recipe.entries.Count > 0) Recipe.Write(Recipe.PathName, text);
+            if (File.Exists(Recipe.PathName))
+                AssetDatabase.ImportAsset(Recipe.PathName, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+            ValidateTable(current.recipe);
+        }
+
+        internal static Audit Verify(string[] scenes)
+        {
+            var audit = Audit.Run(scenes, true, false);
+            Check(audit);
+            ValidateTable(audit.recipe);
+            return audit;
+        }
+
+        static void ValidateTable(Recipe expected)
+        {
+            if (!File.Exists(Recipe.PathName))
+            {
+                if (expected.entries.Count == 0) return;
+                throw new BuildFailedException("Web materials need approval. Open Tools > Web Shader Bridge, Preview and Apply.");
+            }
+            string saved = File.ReadAllText(Recipe.PathName);
+            var plan = JsonUtility.FromJson<Recipe>(saved);
+            if (plan == null || plan.owner != Recipe.Owner) throw new BuildFailedException("Invalid Web shader plan.");
+            // Stale entries would pull unused materials into Resources.
+            if (expected.Json() != plan.Json())
+            {
+                var before = plan.entries.ToDictionary(e => e.material.Key);
+                var after = expected.entries.ToDictionary(e => e.material.Key);
+                var changed = new List<string>();
+                foreach (string key in before.Keys.Union(after.Keys).OrderBy(k => k, StringComparer.Ordinal))
+                {
+                    before.TryGetValue(key, out var oldEntry);
+                    after.TryGetValue(key, out var newEntry);
+                    if (JsonUtility.ToJson(oldEntry) == JsonUtility.ToJson(newEntry)) continue;
+                    string path = AssetDatabase.GUIDToAssetPath((newEntry ?? oldEntry).material.guid);
+                    changed.Add((oldEntry == null ? "Added: " : newEntry == null ? "Removed: " : "Changed: ") + path);
+                }
+                throw new BuildFailedException("The approved Web plan differs from this build's material set. " +
+                    "Match the active profile to the build scenes or register shared dynamic roots, then Preview and Apply.\n" +
+                    string.Join("\n", changed));
+            }
+            var table = AssetDatabase.LoadAssetAtPath<WebMaterialTable>(Recipe.PathName);
+            if (!table || table.fingerprint != Recipe.Hash(saved) || table.originals.Length != plan.entries.Count ||
+                table.replacements.Length != plan.entries.Count || table.originals.Any(m => !m) || table.replacements.Any(m => !m || !m.shader))
+                throw new BuildFailedException("The Web material table failed to import. Check importer errors, then Preview and Apply.");
+        }
+    }
+
+    internal sealed class ProgramUses
+    {
+        public readonly List<string[]> kept = new List<string[]>();
+        public readonly List<string[]> replaced = new List<string[]>();
+
+        public void Strip(Shader shader, ShaderSnippetData snippet, IList<ShaderCompilerData> variants)
+        {
+            var observed = new HashSet<string>(kept.Concat(replaced).SelectMany(keys => keys));
+            var passKeys = kept.Count == 0 ? Array.Empty<LocalKeyword>() :
+                ShaderUtil.GetPassKeywords(shader, snippet.pass).Where(k => observed.Contains(k.name)).ToArray();
+            string Signature(string[] keys) => string.Join(" ", passKeys.Where(k => keys.Contains(k.name)).Select(k => k.name));
+            var remove = new HashSet<string>(replaced.Select(Signature));
+            remove.ExceptWith(kept.Select(Signature));
+            if (remove.Count == 0) return;
+            for (int i = variants.Count - 1; i >= 0; i--)
+            {
+                var variant = variants[i];
+                if (variant.shaderCompilerPlatform != ShaderCompilerPlatform.GLES3x) continue;
+                var signature = string.Join(" ", passKeys.Where(k => variant.shaderKeywordSet.IsEnabled(k)).Select(k => k.name));
+                if (remove.Contains(signature)) variants.RemoveAt(i);
+            }
+        }
+    }
+
+    internal sealed class WebBuildProcessor : BuildPlayerProcessor, IPreprocessShaders, IPostprocessBuildWithReport
+    {
+        static Dictionary<Shader, ProgramUses> programs;
+        public override int callbackOrder => 0;
+        public override void PrepareForBuild(BuildPlayerContext context)
+        {
+            var options = context.BuildPlayerOptions;
+            programs = null;
+            if (options.target == BuildTarget.WebGL)
+            {
+                var audit = WebBuild.Verify(options.scenes ?? Inventory.Scenes());
+                programs = audit.programs;
+                // Unity replays probe errors while serializing even fully stripped shaders.
+                foreach (var item in programs)
+                    if (item.Value.replaced.Count > 0) ShaderUtil.ClearShaderMessages(item.Key);
+            }
+        }
+
+        public void OnProcessShader(Shader shader, ShaderSnippetData snippet, IList<ShaderCompilerData> variants)
+        {
+            if (!BuildPipeline.isBuildingPlayer || EditorUserBuildSettings.activeBuildTarget != BuildTarget.WebGL ||
+                programs == null || !programs.TryGetValue(shader, out var uses) || uses.replaced.Count == 0) return;
+            uses.Strip(shader, snippet, variants);
+        }
+
+        public void OnPostprocessBuild(BuildReport report) => programs = null;
+    }
+}

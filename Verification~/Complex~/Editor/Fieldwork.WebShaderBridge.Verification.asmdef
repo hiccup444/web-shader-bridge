@@ -1,0 +1,1 @@
+{"name":"Fieldwork.WebShaderBridge.Verification","references":["Fieldwork.WebShaderBridge.Editor","Fieldwork.WebShaderBridge","Fieldwork.ShaderGallery"],"includePlatforms":["Editor"]}

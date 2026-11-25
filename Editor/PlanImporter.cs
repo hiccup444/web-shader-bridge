@@ -1,0 +1,63 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEditor;
+using UnityEditor.AssetImporters;
+using UnityEngine;
+
+namespace Fieldwork.WebShaderBridge.Editor
+{
+    [ScriptedImporter(3, "webshaderplan")]
+    internal sealed class PlanImporter : ScriptedImporter
+    {
+        public override void OnImportAsset(AssetImportContext ctx)
+        {
+            var table = ScriptableObject.CreateInstance<WebMaterialTable>();
+            ctx.AddObjectToAsset("table", table);
+            ctx.SetMainObject(table);
+            if (ctx.selectedBuildTarget != BuildTarget.WebGL) return;
+            string json = File.ReadAllText(ctx.assetPath);
+            var plan = JsonUtility.FromJson<Recipe>(json);
+            if (plan.owner != Recipe.Owner) throw new InvalidDataException("Unknown Web shader plan.");
+            var originals = new List<Material>();
+            var replacements = new List<Material>();
+            var converted = new Dictionary<string, Shader>();
+            var inputs = new ShaderInputs();
+            var tracked = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var entry in plan.entries)
+            {
+                string key = entry.material.Key;
+                var source = entry.material.Load<Material>();
+                var target = entry.shader.Load<Shader>();
+                if (!source || !target)
+                {
+                    ctx.LogImportWarning("A reviewed asset was removed: " + key + ". Preview and Apply to refresh the Web plan.");
+                    return;
+                }
+                ctx.DependsOnArtifact(AssetDatabase.GetAssetPath(source));
+                if (string.IsNullOrEmpty(entry.shader.builtinShader)) ctx.DependsOnArtifact(AssetDatabase.GetAssetPath(target));
+                foreach (string path in inputs.Dependencies(target))
+                    if (tracked.Add(path)) ctx.DependsOnSourceAsset(path);
+                if (entry.convert)
+                {
+                    if (!converted.TryGetValue(entry.shader.Key, out var candidate))
+                    {
+                        string code = ShaderSource.Candidate(target, out _, entry.urp);
+                        if (code == null) throw new InvalidDataException("Conversion changed for " + target.name + ". Preview and Apply again.");
+                        candidate = ShaderUtil.CreateShaderAsset(ctx, code, false);
+                        ctx.AddObjectToAsset("shader-" + entry.shader.Key, candidate);
+                        converted.Add(entry.shader.Key, candidate);
+                    }
+                    target = candidate;
+                }
+                var replacement = MaterialBuilder.Create(source, target, entry.properties, entry.keywords, entry.convert);
+                ctx.AddObjectToAsset("material-" + key, replacement);
+                originals.Add(source);
+                replacements.Add(replacement);
+            }
+            table.originals = originals.ToArray();
+            table.replacements = replacements.ToArray();
+            table.fingerprint = Recipe.Hash(json);
+        }
+    }
+}
