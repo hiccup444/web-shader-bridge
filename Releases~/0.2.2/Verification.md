@@ -1,6 +1,6 @@
 # Web Shader Bridge 0.2.2
 
-Install the [package tarball](com.fieldwork.web-shader-bridge-0.2.2.tgz) in Unity Package Manager. Its SHA-256 is `8ae0654c2a1ce42d2852d61489dca146cdb1f897aa890a390e09c44e36d76c37`. The [walkthrough](../../Documentation~/Web-Shader-Bridge-Walkthrough.gif) shows the Editor workflow.
+Install the [package tarball](com.fieldwork.web-shader-bridge-0.2.2.tgz) in Unity Package Manager. Its SHA-256 is `8ae0654c2a1ce42d2852d61489dca146cdb1f897aa890a390e09c44e36d76c37`.
 
 With Web active, right-click a material and choose **Web Shader Bridge > Preview for WebGL 2**. The preview shows the shader, material keywords, proposed source changes and fallback mappings. Choose **Save Web shader copy** to export a verified candidate. To use substitutions in a player, open **Tools > Web Shader Bridge**, preview the project and apply the reviewed plan before building normally.
 

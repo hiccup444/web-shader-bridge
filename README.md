@@ -2,10 +2,6 @@
 
 Review materials for a WebGL 2 player in Unity 6.0 LTS. The package compiles material keyword sets with Unity's GLES3 compiler and records the substitutions you approve. Built-in and URP projects use the same package.
 
-## Unity walkthrough
-
-![Scanning the Color Cards materials, previewing and applying shader changes, and running the WebGL 2 build in Chrome](Documentation~/Web-Shader-Bridge-Walkthrough.gif)
-
 ## Try one shader
 
 With Web active, right-click a shader, Shader Graph or material in the Project window and choose **Web Shader Bridge > Preview for WebGL 2**. A material uses its enabled keywords. A shader uses its default variant. For a blit or renderer feature, select **Draw by pass index** and enter the pass it draws.
@@ -13,8 +9,6 @@ With Web active, right-click a shader, Shader Graph or material in the Project w
 If the shader needs a source edit, the preview shows the change. **Save Web shader copy** writes a separate shader under Assets and verifies the imported copy. Its includes still refer to the original files. Choose **Preview project** to review and approve substitutions for a build.
 
 If a shader compiles but looks wrong in the browser, expand **Fallback options** in its preview. A material override lets you keep the rest of that shader's materials on their original path.
-
-![Previewing a restricted triplanar shader in Unity and saving the verified Web copy](Documentation~/Single-asset-preview.gif)
 
 ## Install and build
 
