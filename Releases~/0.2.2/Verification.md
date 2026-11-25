@@ -33,17 +33,31 @@ The combined fixture also built its own independent WebGL player and checked all
 | Built-in shader gallery | corpus matched |
 | URP 17.0.4 shader gallery | corpus matched |
 | Unity 6000.3.17f1 / URP 17.3.0 | 61 Edit Mode tests passed, material plans verified |
-| Built-in community materials | community matrix matched, material plans verified |
-| URP community materials | community matrix matched, material plans verified, WebGL player built |
+| Built-in community materials | community matrix matched, material plans verified, WebGL player built |
+| URP community materials | community matrix matched, material plans verified, WebGL player built, Chrome passed, Firefox passed |
 
 The compiler fixtures matched 284 recorded case expectations. The evidence archive contains the individual shader and variant decisions.
 
+The URP 17.0.4 shader gallery stress rerun had matched 240 of 432 cases at the time of this report.
+
+The Built-in shader gallery stress rerun had matched 208 of 344 cases at the time of this report.
+
 Deliberately changing the Triplanar fixture made corpus return a failure.
+
+Addressables 2.7.6 rebuilt its separate Web catalog. Chrome loaded both catalog-only materials by address and rendered the compatible material as green.
 
 HDRP 17.0.4 produced the expected unsupported-pipeline diagnostic.
 
 Built-in upgraded from 0.2.1 with the existing approved plan. After an intentional build failure, two consecutive Web builds succeeded in the same Editor process with zero errors. All 26 sample source files kept their hashes.
 
+Built-in rendered all three sample colors correctly in Chrome after the upgrade and retries.
+
+URP 17.0.4 upgraded from 0.2.1 with the existing approved plan. After an intentional build failure, two consecutive Web builds succeeded in the same Editor process with zero errors. All 26 sample source files kept their hashes.
+
+URP 17.0.4 rendered all three sample colors correctly in Chrome after the upgrade and retries.
+
 An independent Sol 6.2 review tested upstream lilToon. Preview reported 42 and 50 compiled fragment texture units on full opaque passes and 46 and 54 on cutout. The Lite materials passed the texture check. The review verified explicit color and main texture mappings for opaque, cutout and tessellation materials.
+
+The mapped lilToon materials and authored Lite conversion matched all four reference renders. Changing only the Lite material tint changed 101,724 of 102,400 sampled pixels. The browser still reported ten texture-limit warnings for the original full donor passes.
 
 [Download the verification evidence](Verification.zip).
