@@ -1,6 +1,8 @@
 # Web Shader Bridge 0.2.2
 
-Install the [package tarball](com.fieldwork.web-shader-bridge-0.2.2.tgz) in Unity Package Manager. Its SHA-256 is `8ae0654c2a1ce42d2852d61489dca146cdb1f897aa890a390e09c44e36d76c37`.
+In Unity Package Manager, choose **Install package from git URL** and enter `https://github.com/hiccup444/web-shader-bridge.git#v0.2.2`.
+
+The [0.2.2 tarball](com.fieldwork.web-shader-bridge-0.2.2.tgz) has SHA-256 `8ae0654c2a1ce42d2852d61489dca146cdb1f897aa890a390e09c44e36d76c37`.
 
 With Web active, right-click a material and choose **Web Shader Bridge > Preview for WebGL 2**. The preview shows the shader, material keywords, proposed source changes and fallback mappings. Choose **Save Web shader copy** to export a verified candidate. To use substitutions in a player, open **Tools > Web Shader Bridge**, preview the project and apply the reviewed plan before building normally.
 
@@ -22,7 +24,7 @@ The release baseline is Unity 6000.0.65f1 with Built-in or URP 17.0.4 on Windows
 
 ## Recorded release checks
 
-The tarball contains 122 files. Each file matched its Git blob at commit `c023a9fbbae420c749fde59d7b81f5dafb069dca`. Unity Package Manager resolved that private Git commit in a fresh 6000.0.65f1 project and imported Color Cards.
+The tarball contains 122 files. Each file matched its Git blob at commit `c023a9fbbae420c749fde59d7b81f5dafb069dca`. Unity Package Manager resolved that commit in a fresh 6000.0.65f1 project and imported Color Cards.
 
 The combined fixture also built its own independent WebGL player and checked all 39 conditions in a single project. A second 39-case audit passed in batch mode with `-nographics`.
 

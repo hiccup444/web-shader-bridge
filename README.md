@@ -2,6 +2,16 @@
 
 Review materials for a WebGL 2 player in Unity 6.0 LTS. The package compiles material keyword sets with Unity's GLES3 compiler and records the substitutions you approve. Built-in and URP projects use the same package.
 
+## Install
+
+Open Package Manager from Unity's **Window** menu. Choose **+ > Install package from git URL**, paste the URL below, and click **Install**.
+
+```text
+https://github.com/hiccup444/web-shader-bridge.git#v0.2.2
+```
+
+To install from a file, download the [0.2.2 tarball](https://github.com/hiccup444/web-shader-bridge/raw/refs/heads/main/Releases~/0.2.2/com.fieldwork.web-shader-bridge-0.2.2.tgz) and choose **Install package from tarball** in the same menu.
+
 ## Try one shader
 
 With Web active, right-click a shader, Shader Graph or material in the Project window and choose **Web Shader Bridge > Preview for WebGL 2**. A material uses its enabled keywords. A shader uses its default variant. For a blit or renderer feature, select **Draw by pass index** and enter the pass it draws.
@@ -10,9 +20,9 @@ If the shader needs a source edit, the preview shows the change. **Save Web shad
 
 If a shader compiles but looks wrong in the browser, expand **Fallback options** in its preview. A material override lets you keep the rest of that shader's materials on their original path.
 
-## Install and build
+## Build for WebGL 2
 
-1. Install Web Build Support for your editor and download the [0.2.2 package](https://github.com/hiccup444/web-shader-bridge/raw/refs/heads/main/Releases~/0.2.2/com.fieldwork.web-shader-bridge-0.2.2.tgz). In Package Manager, choose **Install package from tarball** and select the downloaded file.
+1. In Unity Hub, install **Web Build Support** for your Editor version.
 2. In **File > Build Profiles**, switch to **Web**. Use the default WebGL 2 graphics API or select OpenGLES3. Add your scenes to the profile.
 3. Open **Tools > Web Shader Bridge** and click **Scan**. Each material lists its shader and the asset roots that bring it into the build. Loose project prefabs appear for review. An issue in a loose prefab becomes a build error when a scene, Resources asset or registered root uses it.
 4. Click **Preview**. Review the pass edits and material mappings. Expand an unresolved shader to see its materials. **Shader rule** opens a reusable mapping. **Material rule** opens an override for that asset. Choose the fallback under **Rules and dynamic assets**, then preview again.

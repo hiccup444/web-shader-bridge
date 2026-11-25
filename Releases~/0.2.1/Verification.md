@@ -2,7 +2,7 @@
 
 Install the [UPM tarball](com.fieldwork.web-shader-bridge-0.2.1.tgz) through Package Manager. Its SHA-256 is `f83f7679507dfd49c654816374f3f9627e20beb411c56a82dfd357d5741f510b`.
 
-Developers with read access can also choose **Install package from Git URL** and enter `https://github.com/hiccup444/web-shader-bridge.git#v0.2.1`.
+To install this version from Git, choose **Install package from git URL** and enter `https://github.com/hiccup444/web-shader-bridge.git#v0.2.1`.
 
 With the Web build profile active, right-click a material or shader and choose **Web Shader Bridge > Preview for WebGL 2**. A material preview uses its enabled keywords. If a conversion verifies, **Save Web shader copy** exports it. For project builds, use **Tools > Web Shader Bridge**, then **Preview** and **Apply**. Review fallback mappings before applying them.
 
