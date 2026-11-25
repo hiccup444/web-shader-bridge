@@ -2,6 +2,10 @@
 
 Review materials for a WebGL 2 player in Unity 6.0 LTS. The package compiles material keyword sets with Unity's GLES3 compiler and records the substitutions you approve. Built-in and URP projects use the same package.
 
+## Unity walkthrough
+
+![Scanning the Color Cards materials, previewing and applying shader changes, and running the WebGL 2 build in Chrome](Documentation~/Web-Shader-Bridge-Walkthrough.gif)
+
 ## Install and build
 
 1. Install Web Build Support for your editor. In Package Manager, choose **Install package from tarball** and select the release `.tgz`.
