@@ -40,7 +40,7 @@ The compiler fixtures matched 284 recorded case expectations. The evidence archi
 
 The URP 17.0.4 shader gallery stress rerun had matched 240 of 432 cases at the time of this report.
 
-The Built-in shader gallery stress rerun had matched 208 of 344 cases at the time of this report.
+The Built-in shader gallery stress rerun had matched 256 of 344 cases at the time of this report.
 
 Deliberately changing the Triplanar fixture made corpus return a failure.
 
