@@ -119,7 +119,7 @@ namespace Fieldwork.WebShaderBridge.Verification
 
         public static void VerifyPresets()
         {
-            var audit = Audit.Run(new[] { Scene }, true, false);
+            var audit = ReviewPrimaryPasses(Scene, false);
             File.WriteAllText("presets-audit.txt", audit.Text);
             WebBuild.Check(audit);
             if (audit.recipe.entries.Count != (Urp ? 12 : 4)) throw new Exception("Unexpected preset plan.\n" + audit.Text);

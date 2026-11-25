@@ -91,24 +91,30 @@ namespace Fieldwork.WebShaderBridge.Editor
 
     internal sealed class ProgramUses
     {
+        internal bool preserveOriginals;
+        internal readonly Dictionary<PassType, List<string[]>> collection = new Dictionary<PassType, List<string[]>>();
         public readonly List<string[]> kept = new List<string[]>();
         public readonly List<string[]> replaced = new List<string[]>();
 
         public void Strip(Shader shader, ShaderSnippetData snippet, IList<ShaderCompilerData> variants)
         {
-            var observed = new HashSet<string>(kept.Concat(replaced).SelectMany(keys => keys));
-            var passKeys = kept.Count == 0 ? Array.Empty<LocalKeyword>() :
+            if (preserveOriginals) return;
+            collection.TryGetValue(snippet.passType, out var requested);
+            var protectedKeys = requested == null ? kept : kept.Concat(requested).ToList();
+            var observed = new HashSet<string>(protectedKeys.Concat(replaced).SelectMany(keys => keys));
+            var passKeys = protectedKeys.Count == 0 ? Array.Empty<LocalKeyword>() :
                 ShaderUtil.GetPassKeywords(shader, snippet.pass).Where(k => observed.Contains(k.name)).ToArray();
             string Signature(string[] keys) => string.Join(" ", passKeys.Where(k => keys.Contains(k.name)).Select(k => k.name));
             var remove = new HashSet<string>(replaced.Select(Signature));
-            remove.ExceptWith(kept.Select(Signature));
-            if (remove.Count == 0) return;
+            var keep = new HashSet<string>(protectedKeys.Select(Signature));
+            remove.ExceptWith(keep);
+            if (kept.Count != 0 && remove.Count == 0) return;
             for (int i = variants.Count - 1; i >= 0; i--)
             {
                 var variant = variants[i];
                 if (variant.shaderCompilerPlatform != ShaderCompilerPlatform.GLES3x) continue;
                 var signature = string.Join(" ", passKeys.Where(k => variant.shaderKeywordSet.IsEnabled(k)).Select(k => k.name));
-                if (remove.Contains(signature)) variants.RemoveAt(i);
+                if (kept.Count == 0 ? !keep.Contains(signature) : remove.Contains(signature)) variants.RemoveAt(i);
             }
         }
     }

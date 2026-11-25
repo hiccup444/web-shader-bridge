@@ -13,27 +13,40 @@ namespace Fieldwork.WebShaderBridge.Verification
         public static void Corpus()
         {
             ConfigurePipeline();
-            var compiler = new WebCompiler(Urp);
-            var lines = new List<string> { "shader\tvariant\tdecision\tdetail" };
-            void Probe(string name, params string[] variants)
+            using var compiler = new WebCompiler(Urp, Array.Empty<UnityEngine.Rendering.RenderPipelineAsset>());
+            var lines = new List<string> { "shader\tvariant\tdecision\texpected\tdetail" };
+            var failures = new List<string>();
+            void Probe(string name, string expected, params string[] variants)
             {
                 var shader = name.StartsWith("Assets/") || name.StartsWith("Packages/") ? AssetDatabase.LoadAssetAtPath<Shader>(name) : Shader.Find(name);
-                if (!shader) { lines.Add(name + "\t\tmissing\tShader not imported"); return; }
+                if (!shader)
+                {
+                    lines.Add(name + "\t\tmissing\t" + expected + "\tShader not imported");
+                    failures.Add(name + ": required shader missing.");
+                    return;
+                }
                 var declared = new HashSet<string>(shader.keywordSpace.keywords.Select(k => k.name));
                 foreach (string request in variants.Prepend(""))
                 {
                     var keys = request.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                    if (keys.Any(k => !declared.Contains(k))) continue;
-                    string issue = compiler.Check(shader, keys);
-                    string detail = "", decision = "keep";
+                    if (keys.Any(k => !declared.Contains(k)))
+                    {
+                        lines.Add(name + "\t" + request + "\tmissing\t" + expected + "\tKeyword not declared");
+                        failures.Add(name + " [" + request + "]: required keyword missing.");
+                        continue;
+                    }
+                    var selected = new HashSet<string>();
+                    string issue = compiler.Check(shader, keys, selectedFallbacks: selected);
+                    string detail = selected.Count == 0 ? "" : "ShaderLab Fallback: " + string.Join(", ", selected);
+                    string decision = selected.Count == 0 ? "keep" : "declared-fallback";
                     if (issue != null)
                     {
                         decision = "fallback";
                         detail = issue;
-                        string code = ShaderSource.Candidate(shader, out string diff, Urp);
+                        string code = compiler.CandidateSource(shader, out string diff);
                         if (code != null)
                         {
-                            var candidate = ShaderUtil.CreateShaderAsset(code, false);
+                            var candidate = compiler.CreateCandidate(code);
                             try
                             {
                                 var next = compiler.Check(candidate, keys);
@@ -43,44 +56,57 @@ namespace Fieldwork.WebShaderBridge.Verification
                             finally { UnityEngine.Object.DestroyImmediate(candidate); }
                         }
                     }
-                    lines.Add(shader.name + "\t" + (keys.Length == 0 ? "<default>" : request) + "\t" + decision + "\t" +
+                    string wanted = request == "SOFTMASKABLE" &&
+                        UnityEditor.PackageManager.PackageInfo.FindForAssetPath("Packages/com.coffee.softmask-for-ugui/package.json") == null ?
+                        "fallback" : expected;
+                    if (decision != wanted) failures.Add(shader.name + " [" + request + "]: expected " + wanted + ", got " + decision);
+                    lines.Add(shader.name + "\t" + (keys.Length == 0 ? "<default>" : request) + "\t" + decision + "\t" + wanted + "\t" +
                         detail.Replace("\r", "").Replace("\n", " | ").Replace("\t", " "));
                 }
             }
 
-            Probe(Uts + "Toon_DoubleShadeWithFeather.shader", "_EMISSIVE_SIMPLE _OUTLINE_NML", "_EMISSIVE_ANIMATION _OUTLINE_POS");
-            Probe(Uts + "Toon_DoubleShadeWithFeather_Clipping.shader", "_EMISSIVE_SIMPLE _OUTLINE_NML");
-            Probe(Uts + "Tess/Toon_DoubleShadeWithFeather_Tess.shader", "_EMISSIVE_SIMPLE _OUTLINE_NML");
-            Probe("Assets/Upstream/Triplanar/StandardTriplanar.shader", "_NORMALMAP", "_OCCLUSIONMAP", "_NORMALMAP _OCCLUSIONMAP");
-            Probe("Assets/Upstream/WaterBuiltIn/Stylized Water.shader", "SHADOWS");
-            Probe("Assets/Upstream/Grass/Grass.shader");
-            Probe("Packages/com.coffee.ui-effect/Shaders/UIEffect.shader", "UNITY_UI_ALPHACLIP", "TONE_SEPIA", "SAMPLING_BLUR_FAST", "SOFTMASKABLE");
-            Probe("Assets/Upstream/Kino/AnalogGlitch.shader");
-            Probe("Assets/Upstream/Kino/DigitalGlitch.shader");
-            Probe("Assets/Upstream/Roystan/Toon.shader","SHADOWS_SCREEN","FOG_LINEAR");
-            Probe("Sprites/Default", "ETC1_EXTERNAL_ALPHA");
-            Probe("UI/Default", "UNITY_UI_ALPHACLIP", "UNITY_UI_CLIP_RECT");
-            Probe("Skybox/Procedural", "_SUNDISK_HIGH_QUALITY");
+            string builtin = Urp ? "fallback" : "keep";
+            Probe(Uts + "Toon_DoubleShadeWithFeather.shader", builtin, "_EMISSIVE_SIMPLE _OUTLINE_NML", "_EMISSIVE_ANIMATION _OUTLINE_POS");
+            Probe(Uts + "Toon_DoubleShadeWithFeather_Clipping.shader", builtin, "_EMISSIVE_SIMPLE _OUTLINE_NML");
+            Probe(Uts + "Tess/Toon_DoubleShadeWithFeather_Tess.shader", Urp ? "fallback" : "declared-fallback", "_EMISSIVE_SIMPLE _OUTLINE_NML");
+            Probe("Assets/Upstream/Triplanar/StandardTriplanar.shader", builtin, "_NORMALMAP", "_OCCLUSIONMAP", "_NORMALMAP _OCCLUSIONMAP");
+            Probe("Assets/Upstream/WaterBuiltIn/Stylized Water.shader", builtin, "SHADOWS");
+            Probe("Assets/Upstream/Grass/Grass.shader", "fallback");
+            Probe("Packages/com.coffee.ui-effect/Shaders/UIEffect.shader", "keep", "UNITY_UI_ALPHACLIP", "TONE_SEPIA", "SAMPLING_BLUR_FAST", "SOFTMASKABLE");
+            Probe("Assets/Upstream/Kino/AnalogGlitch.shader", "keep");
+            Probe("Assets/Upstream/Kino/DigitalGlitch.shader", "keep");
+            Probe("Assets/Upstream/Roystan/Toon.shader", builtin, "SHADOWS_SCREEN");
+            Probe("Sprites/Default", "keep", "ETC1_EXTERNAL_ALPHA");
+            Probe("UI/Default", "keep", "UNITY_UI_ALPHACLIP", "UNITY_UI_CLIP_RECT");
+            Probe("Skybox/Procedural", "keep", "_SUNDISK_HIGH_QUALITY");
+            string[] lit = { "_NORMALMAP", "_ALPHATEST_ON", "_NORMALMAP _ALPHATEST_ON" };
             if (Urp)
             {
-                Probe("Assets/Upstream/WaterURP/Water.shadergraph");
-                foreach (var file in new[] { "ToonShader", "ToonShaderLite", "Fur/ToonShaderFur" })
-                    Probe(Delt + file + ".shader", "_NORMALMAP", "_FRESNEL _SPECULAR", "_ALPHATEST_ON", "_NORMALMAP _FRESNEL _SPECULAR");
-                foreach (var file in new[] { "ShadowReceiver", "Toon" }) Probe(Cyan + file + ".shadergraph");
-                foreach (var file in new[]{"Lit","SimpleLit","ComplexLit","BakedLit","Unlit","Terrain/TerrainLit","Terrain/WavingGrass",
-                    "Nature/SpeedTree7","Nature/SpeedTree8","Particles/ParticlesLit","Particles/ParticlesSimpleLit","Particles/ParticlesUnlit",
-                    "2D/Sprite-Lit-Default","2D/Sprite-Unlit-Default"})
-                    Probe("Packages/com.unity.render-pipelines.universal/Shaders/" + file + ".shader", "_NORMALMAP", "_ALPHATEST_ON",
-                        "_NORMALMAP _ALPHATEST_ON", "_EMISSION", "_SOFTPARTICLES_ON", "_FLIPBOOKBLENDING_ON", "_TERRAIN_NORMAL_MAP");
+                Probe("Assets/Upstream/WaterURP/Water.shadergraph", "keep");
+                foreach (var file in new[] { "ToonShader", "Fur/ToonShaderFur" })
+                    Probe(Delt + file + ".shader", "convert", "_NORMALMAP", "_FRESNEL _SPECULAR", "_ALPHATEST_ON", "_NORMALMAP _FRESNEL _SPECULAR");
+                Probe(Delt + "ToonShaderLite.shader", "convert");
+                foreach (var file in new[] { "ShadowReceiver", "Toon" }) Probe(Cyan + file + ".shadergraph", "keep");
+                foreach (var file in new[] { "Lit", "SimpleLit", "ComplexLit" })
+                    Probe(Stock + file + ".shader", "keep", lit.Append("_EMISSION").ToArray());
+                foreach (var file in new[] { "BakedLit", "Terrain/TerrainLit" }) Probe(Stock + file + ".shader", "keep", lit);
+                Probe(Stock + "Unlit.shader", "keep", "_ALPHATEST_ON");
+                foreach (var file in new[] { "Terrain/WavingGrass", "Nature/SpeedTree7", "Nature/SpeedTree8", "2D/Sprite-Lit-Default", "2D/Sprite-Unlit-Default" })
+                    Probe(Stock + file + ".shader", "keep");
+                foreach (var file in new[] { "ParticlesLit", "ParticlesSimpleLit", "ParticlesUnlit" })
+                    Probe(Stock + "Particles/" + file + ".shader", "keep", lit.Concat(new[] { "_EMISSION", "_SOFTPARTICLES_ON", "_FLIPBOOKBLENDING_ON" }).ToArray());
             }
             else
             {
-                foreach (var name in new[]{"Standard","Standard (Specular setup)","Particles/Standard Surface","Particles/Standard Unlit",
-                    "Nature/SpeedTree","Nature/SpeedTree8","Nature/Terrain/Standard","Legacy Shaders/Diffuse","Unlit/Transparent Cutout"})
-                    Probe(name, "_NORMALMAP", "_ALPHATEST_ON", "_NORMALMAP _ALPHATEST_ON", "_EMISSION", "_SOFTPARTICLES_ON");
+                foreach (var name in new[] { "Standard", "Standard (Specular setup)", "Particles/Standard Surface", "Particles/Standard Unlit" })
+                    Probe(name, "keep", lit.Append("_EMISSION").ToArray());
+                Probe("Nature/Terrain/Standard", "keep", lit);
+                foreach (var name in new[] { "Nature/SpeedTree", "Nature/SpeedTree8", "Legacy Shaders/Diffuse", "Unlit/Transparent Cutout" })
+                    Probe(name, "keep");
             }
             File.WriteAllLines("shader-corpus.tsv", lines);
-            Debug.Log("CORPUS " + (lines.Count - 1) + " cases");
+            if (failures.Count != 0) throw new InvalidOperationException("See shader-corpus.tsv\n" + string.Join("\n", failures));
+            Debug.Log("CORPUS " + (lines.Count - 1) + " cases passed");
         }
     }
 }

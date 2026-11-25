@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.Build.Profile;
+using UnityEditor.SceneManagement;
 using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
 
 namespace Fieldwork.WebShaderBridge.Editor
@@ -16,7 +18,191 @@ namespace Fieldwork.WebShaderBridge.Editor
         internal readonly List<string> warnings = new List<string>();
         internal readonly List<string> errors = new List<string>();
         internal readonly HashSet<string> used = new HashSet<string>(StringComparer.Ordinal);
+        internal readonly HashSet<string> normalUses = new HashSet<string>(StringComparer.Ordinal);
+        internal readonly Dictionary<Material, HashSet<int>> featurePasses = new Dictionary<Material, HashSet<int>>();
+        internal readonly Dictionary<Shader, HashSet<int>> shaderPasses = new Dictionary<Shader, HashSet<int>>();
+        internal readonly HashSet<string> directShaders = new HashSet<string>(StringComparer.Ordinal);
+        internal readonly Dictionary<Material, HashSet<int>> cameraRenderers = new Dictionary<Material, HashSet<int>>();
+        readonly Dictionary<string, HashSet<Material>> settingsMaterials = new Dictionary<string, HashSet<Material>>(StringComparer.Ordinal);
+        readonly HashSet<string> wholeAssets = new HashSet<string>(StringComparer.Ordinal);
+        internal readonly HashSet<Material> settingsDraws = new HashSet<Material>();
         internal bool urp;
+
+        void Record(string path, string owner, bool inBuild)
+        {
+            if (!paths.TryGetValue(path, out var owners)) paths[path] = owners = new List<string>();
+            if (!owners.Contains(owner)) owners.Add(owner);
+            if (inBuild) used.Add(path);
+        }
+
+        static bool IsProjectAsset(string path) => path.StartsWith("Assets/", StringComparison.Ordinal) ||
+            path.StartsWith("Packages/", StringComparison.Ordinal);
+
+        static IEnumerable<Object> References(Object owner, string skip = null)
+        {
+            using var data = new SerializedObject(owner);
+            var property = data.GetIterator();
+            bool descend = true;
+            var visited = new HashSet<long>();
+            while (property.Next(descend))
+            {
+                if (skip != null && property.propertyPath == skip) { descend = false; continue; }
+                descend = property.propertyType == SerializedPropertyType.Generic ||
+                    property.propertyType == SerializedPropertyType.ManagedReference && visited.Add(property.managedReferenceId);
+                if (property.propertyType == SerializedPropertyType.ObjectReference && property.objectReferenceValue)
+                    yield return property.objectReferenceValue;
+            }
+        }
+
+        internal bool IncludesMaterial(string path, Material material) => wholeAssets.Contains(path) ||
+            !settingsMaterials.TryGetValue(path, out var selected) || selected.Contains(material);
+
+        void SettingMaterial(Material material, string owner, bool normal)
+        {
+            string path = AssetDatabase.GetAssetPath(material);
+            if (!IsProjectAsset(path)) return;
+            Record(path, owner, true);
+            if (!settingsMaterials.TryGetValue(path, out var selected)) settingsMaterials[path] = selected = new HashSet<Material>();
+            selected.Add(material);
+            if (normal) settingsDraws.Add(material);
+        }
+
+        void CollectMaterials(Object asset, string owner)
+        {
+            string root = AssetDatabase.GetAssetPath(asset);
+            if (string.IsNullOrEmpty(root) || !IsProjectAsset(root)) return;
+            foreach (string path in AssetDatabase.GetDependencies(root, true))
+            {
+                var type = AssetDatabase.GetMainAssetTypeAtPath(path);
+                if (type == typeof(Material) || type == typeof(GameObject) || path.EndsWith(".asset", StringComparison.OrdinalIgnoreCase))
+                {
+                    Record(path, owner, true);
+                    wholeAssets.Add(path);
+                    normalUses.Add(path);
+                }
+            }
+        }
+
+        internal void CollectPipelineMaterials(RenderPipelineAsset pipeline)
+        {
+            string owner = "Web render pipeline " + AssetDatabase.GetAssetPath(pipeline);
+            var visited = new HashSet<Object>();
+            void Visit(Object asset, string skip = null)
+            {
+                if (asset is Material material) { SettingMaterial(material, owner, true); return; }
+                if (!(asset is ScriptableObject || asset is GameObject) || !visited.Add(asset)) return;
+                if (asset is GameObject) { CollectMaterials(asset, owner); return; }
+                foreach (var child in References(asset, skip)) Visit(child);
+            }
+            Visit(pipeline, "m_RendererDataList");
+            using var data = new SerializedObject(pipeline);
+            var renderers = data.FindProperty("m_RendererDataList");
+            if (renderers == null) return;
+            for (int i = 0; i < renderers.arraySize; i++)
+            {
+                var renderer = renderers.GetArrayElementAtIndex(i).objectReferenceValue;
+                if (!renderer) continue;
+                Visit(renderer, "m_RendererFeatures");
+                using var serialized = new SerializedObject(renderer);
+                var features = serialized.FindProperty("m_RendererFeatures");
+                if (features == null) continue;
+                for (int j = 0; j < features.arraySize; j++)
+                {
+                    var feature = features.GetArrayElementAtIndex(j).objectReferenceValue;
+                    if (!feature) continue;
+                    using var settings = new SerializedObject(feature);
+                    if (settings.FindProperty("m_Active")?.boolValue == false) continue;
+                    string materialField, passField;
+                    switch (feature.GetType().FullName)
+                    {
+                        case "UnityEngine.Rendering.Universal.FullScreenPassRendererFeature":
+                            materialField = "passMaterial"; passField = "passIndex"; break;
+                        case "UnityEngine.Rendering.Universal.RenderObjects":
+                        case "UnityEngine.Experimental.Rendering.Universal.RenderObjects":
+                            var mode = settings.FindProperty("settings.overrideMode")?.intValue;
+                            if (mode == 2 && settings.FindProperty("settings.overrideShader")?.objectReferenceValue is Shader shader)
+                            {
+                                var pass = settings.FindProperty("settings.overrideShaderPassIndex");
+                                if (pass == null) continue;
+                                if (!shaderPasses.TryGetValue(shader, out var indices)) shaderPasses[shader] = indices = new HashSet<int>();
+                                indices.Add(pass.intValue);
+                                Record(AssetDatabase.GetAssetPath(shader), "Render Objects shader override in " + AssetDatabase.GetAssetPath(renderer), true);
+                            }
+                            if (mode != 1) continue;
+                            materialField = "settings.overrideMaterial"; passField = "settings.overrideMaterialPassIndex"; break;
+                        default: Visit(feature); continue;
+                    }
+                    if (!(settings.FindProperty(materialField)?.objectReferenceValue is Material material)) continue;
+                    var index = settings.FindProperty(passField);
+                    if (index == null) continue;
+                    SettingMaterial(material, owner, false);
+                    if (!featurePasses.TryGetValue(material, out var passes)) featurePasses.Add(material, passes = new HashSet<int>());
+                    passes.Add(index.intValue);
+                }
+            }
+        }
+
+        static bool HasRendererChoices(RenderPipelineAsset pipeline)
+        {
+            using var data = new SerializedObject(pipeline);
+            return data.FindProperty("m_RendererDataList")?.arraySize > 1;
+        }
+
+        internal void CollectSceneCameras(string path)
+        {
+            if (!AssetDatabase.LoadAssetAtPath<SceneAsset>(path)) return;
+            var scene = SceneManager.GetSceneByPath(path);
+            bool preview = !scene.IsValid() || !scene.isLoaded;
+            if (preview) scene = EditorSceneManager.OpenPreviewScene(path);
+            try
+            {
+                var roots = scene.GetRootGameObjects();
+                var cameras = new List<(int mask, int renderer)>();
+                foreach (var cam in roots.SelectMany(r => r.GetComponentsInChildren<Camera>(false)).Where(c => c.enabled))
+                {
+                    var additional = cam.GetComponent("UniversalAdditionalCameraData");
+                    int index = -1;
+                    if (additional)
+                    {
+                        using var data = new SerializedObject(additional);
+                        index = data.FindProperty("m_RendererIndex")?.intValue ?? -1;
+                    }
+                    cameras.Add((cam.cullingMask, index));
+                }
+                foreach (var renderer in roots.SelectMany(r => r.GetComponentsInChildren<Renderer>(true)))
+                {
+                    int layer = 1 << renderer.gameObject.layer;
+                    var indices = cameras.Where(c => (c.mask & layer) != 0).Select(c => c.renderer).Distinct().ToArray();
+                    if (indices.Length == 0) continue;
+                    foreach (var material in renderer.sharedMaterials.Where(m => m))
+                    {
+                        if (!cameraRenderers.TryGetValue(material, out var set)) cameraRenderers[material] = set = new HashSet<int>();
+                        set.UnionWith(indices);
+                    }
+                }
+            }
+            finally { if (preview) EditorSceneManager.ClosePreviewScene(scene); }
+        }
+
+        void CollectGlobalMaterials(RenderPipelineGlobalSettings global)
+        {
+            if (!global) return;
+            string owner = "Graphics > " + AssetDatabase.GetAssetPath(global);
+            using var settings = new SerializedObject(global);
+            var field = settings.GetIterator();
+            var visited = new HashSet<long>();
+            bool descend = true;
+            while (field.Next(descend))
+            {
+                descend = field.propertyType == SerializedPropertyType.Generic;
+                if (field.propertyType == SerializedPropertyType.ManagedReference)
+                    descend = visited.Add(field.managedReferenceId) && !(field.managedReferenceValue is IRenderPipelineGraphicsSettings setting &&
+                        !setting.isAvailableInPlayerBuild);
+                if (field.propertyType != SerializedPropertyType.ObjectReference) continue;
+                var asset = field.objectReferenceValue;
+                if (asset is Material || asset is GameObject || asset is ScriptableObject) CollectMaterials(asset, owner);
+            }
+        }
 
         internal static string[] Scenes()
         {
@@ -25,18 +211,37 @@ namespace Fieldwork.WebShaderBridge.Editor
             return scenes.Where(x => x.enabled).Select(x => x.path).ToArray();
         }
 
+        static Object ProfileOverride(string name)
+        {
+            var profile = BuildProfile.GetActiveBuildProfile();
+            if (!profile || EditorUserBuildSettings.activeBuildTarget != BuildTarget.WebGL) return null;
+            return AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GetAssetPath(profile))
+                .FirstOrDefault(asset => asset && asset.GetType().Name == name);
+        }
+
         internal static RenderPipelineAsset[] WebPipelines()
         {
-            var pipelines = QualitySettings.GetActiveQualityLevelsForPlatform("WebGL")
+            var levels = QualitySettings.GetActiveQualityLevelsForPlatform("WebGL");
+            var custom = ProfileOverride("BuildProfileQualitySettings");
+            if (custom)
+            {
+                using var settings = new SerializedObject(custom);
+                var selected = settings.FindProperty("m_QualityLevels");
+                if (selected != null && selected.arraySize != 0)
+                    levels = Enumerable.Range(0, selected.arraySize).Select(i =>
+                        Array.IndexOf(QualitySettings.names, selected.GetArrayElementAtIndex(i).stringValue)).Where(q => q >= 0).ToArray();
+            }
+            var pipelines = levels
                 .Select(q => QualitySettings.GetRenderPipelineAssetAt(q) ?? GraphicsSettings.defaultRenderPipeline)
                 .Distinct().ToArray();
             return pipelines.Length > 0 ? pipelines : new[] {GraphicsSettings.defaultRenderPipeline};
         }
 
-        internal static Inventory Collect(string[] scenes, bool includeLoosePrefabs, bool interactive = false)
+        internal static Inventory Environment(out RenderPipelineAsset[] webPipelines)
         {
             var result = new Inventory();
-            var pipelines = WebPipelines().Select(p => p ? p.GetType().FullName : "Built-in").Distinct().ToArray();
+            webPipelines = WebPipelines();
+            var pipelines = webPipelines.Select(p => p ? p.GetType().FullName : "Built-in").Distinct().ToArray();
             if (pipelines.Length != 1 || (pipelines[0] != "Built-in" &&
                 pipelines[0] != "UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset"))
                 result.errors.Add("Web quality levels use " + string.Join(", ", pipelines) +
@@ -49,11 +254,46 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (!PlayerSettings.GetUseDefaultGraphicsAPIs(BuildTarget.WebGL) &&
                 !PlayerSettings.GetGraphicsAPIs(BuildTarget.WebGL).SequenceEqual(new[] { GraphicsDeviceType.OpenGLES3 }))
                 result.errors.Add("Select OpenGLES3 as the only Web graphics API for this WebGL 2 audit.");
+            return result;
+        }
 
+        internal static Inventory Collect(string[] scenes, bool includeLoosePrefabs, bool interactive = false)
+        {
+            var result = Environment(out var webPipelines);
             if (PackageInfo.GetAllRegisteredPackages().Any(p => p.name == "com.unity.addressables"))
                 result.warnings.Add("Addressables detected. Catalogs, groups, content updates and remote bundles build separately. " +
                     "Provide Web materials in the Web groups and build/test their content. Register local player dependencies under Dynamic Roots.");
             var roots = new SortedDictionary<string, bool>(StringComparer.Ordinal);
+            var settingsOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            void SettingsRoot(Object asset, string owner)
+            {
+                string path = AssetDatabase.GetAssetPath(asset);
+                if (string.IsNullOrEmpty(path) || !IsProjectAsset(path) || path == Recipe.PathName) return;
+                roots[path] = true;
+                if (!settingsOwners.TryGetValue(path, out var names)) settingsOwners[path] = names = new List<string>();
+                if (!names.Contains(owner)) names.Add(owner);
+            }
+            foreach (var asset in PlayerSettings.GetPreloadedAssets()) SettingsRoot(asset, "Player Settings > Preloaded Assets");
+            var profileGraphics = ProfileOverride("BuildProfileGraphicsSettings");
+            using var graphics = new SerializedObject(profileGraphics ? profileGraphics : GraphicsSettings.GetGraphicsSettings());
+            foreach (var field in new[] { "m_AlwaysIncludedShaders", "m_PreloadedShaders" })
+            {
+                var list = graphics.FindProperty(field);
+                if (list == null) continue;
+                for (int i = 0; i < list.arraySize; i++)
+                    SettingsRoot(list.GetArrayElementAtIndex(i).objectReferenceValue, (profileGraphics ? "Web profile > Graphics" : "Graphics") +
+                        (field == "m_AlwaysIncludedShaders" ? " > Always Included Shaders" : " > Preloaded Shaders"));
+            }
+
+            foreach (var pipeline in webPipelines.Where(p => p)) result.CollectPipelineMaterials(pipeline);
+            if (result.urp && webPipelines.Any(p => p && HasRendererChoices(p)))
+            {
+                foreach (string scene in scenes.Distinct()) result.CollectSceneCameras(scene);
+                result.warnings.Add("The Web pipeline has multiple renderers. Scene mesh and sprite draws use camera renderer indices and culling masks. " +
+                    "Test renderer changes made by scripts, additive cameras and dynamically assigned materials in the player.");
+            }
+            foreach (var type in webPipelines.Where(p => p).Select(p => p.pipelineType).Where(t => t != null).Distinct())
+                result.CollectGlobalMaterials(GraphicsSettings.GetSettingsForRenderPipeline(type));
             foreach (string scene in scenes) roots[scene] = true;
             foreach (var root in BridgeSettings.instance.dynamicRoots)
             {
@@ -73,6 +313,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     roots[path] = false;
             }
             int index = 0;
+            var sceneRoots = new HashSet<string>(scenes, StringComparer.Ordinal);
             foreach (var root in roots)
             {
                 if (interactive && EditorUtility.DisplayCancelableProgressBar("Finding build dependencies", root.Key,
@@ -81,10 +322,36 @@ namespace Fieldwork.WebShaderBridge.Editor
                 if (!AssetDatabase.LoadMainAssetAtPath(root.Key)) { result.errors.Add("Missing build root " + root.Key); continue; }
                 foreach (string path in AssetDatabase.GetDependencies(root.Key, true))
                 {
-                    if (!result.paths.TryGetValue(path, out var owners)) result.paths[path] = owners = new List<string>();
-                    owners.Add(root.Key);
-                    if (root.Value) result.used.Add(path);
+                    result.Record(path, root.Key, root.Value);
+                    if (root.Value) result.wholeAssets.Add(path);
+                    if (root.Value) result.normalUses.Add(path);
+                    if (settingsOwners.TryGetValue(root.Key, out var owners))
+                        foreach (string owner in owners) result.Record(path, owner + " (" + root.Key + ")", true);
                 }
+            }
+            foreach (var entry in result.cameraRenderers)
+            {
+                string path = AssetDatabase.GetAssetPath(entry.Key);
+                if (result.paths.TryGetValue(path, out var owners) && owners.Any(owner => roots.TryGetValue(owner, out bool used) &&
+                    used && !sceneRoots.Contains(owner))) entry.Value.Add(-1);
+            }
+            foreach (string path in result.used.ToArray())
+            {
+                var type = AssetDatabase.GetMainAssetTypeAtPath(path);
+                bool owner = path.EndsWith(".unity", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase) ||
+                    type != null && typeof(ScriptableObject).IsAssignableFrom(type) && result.normalUses.Contains(path);
+                if (!owner || !IsProjectAsset(path)) continue;
+                var deps = AssetDatabase.GetDependencies(path, false).Where(dep => result.used.Contains(dep) &&
+                    AssetDatabase.GetMainAssetTypeAtPath(dep) == typeof(Shader)).ToArray();
+                if (deps.Length == 0) continue;
+                if (typeof(ScriptableObject).IsAssignableFrom(type))
+                {
+                    var assets = AssetDatabase.LoadAllAssetsAtPath(path);
+                    // A font or other container can own both a material and its shader dependency.
+                    if (assets.Any(a => a is Material)) deps = deps.Intersect(assets.OfType<ScriptableObject>()
+                        .SelectMany(a => References(a)).OfType<Shader>().Select(s => AssetDatabase.GetAssetPath(s))).ToArray();
+                }
+                result.directShaders.UnionWith(deps);
             }
             return result;
         }

@@ -24,12 +24,21 @@ namespace Fieldwork.WebShaderBridge.Editor
     }
 
     [Serializable]
+    public class OptionalTextureRule
+    {
+        public Shader shader;
+        public string texture;
+    }
+
+    [Serializable]
     public class FallbackRule
     {
         [Tooltip("A material rule takes precedence over a shader rule.")]
         public Material material;
         public Shader shader;
         public Shader fallback;
+        [Tooltip("Use this fallback even when the original compiles, for example after a visual test in a browser.")]
+        public bool alwaysUseOnWeb;
         public List<PropertyMap> properties = new List<PropertyMap>();
         public List<KeywordMap> keywords = new List<KeywordMap>();
     }
@@ -39,6 +48,12 @@ namespace Fieldwork.WebShaderBridge.Editor
     {
         public List<FallbackRule> fallbacks = new List<FallbackRule>();
         public List<Object> dynamicRoots = new List<Object>();
+        [Tooltip("Use the unclustered light loop when available, or zero optional integer texture loads in this shader's Web copy.")]
+        public List<OptionalTextureRule> optionalTextures = new List<OptionalTextureRule>();
+        [Tooltip("Generate GLES3-only shader copies for these materials when the Windows vertex importer exceeds its output limit.")]
+        public List<Shader> webOnlyShaders = new List<Shader>();
+        [Tooltip("Try the authored passes when Unity would select the shader's Fallback on Web.")]
+        public List<Shader> primaryShaders = new List<Shader>();
         [Tooltip("Compute assets for which the project's Web code already provides a CPU or raster path.")]
         public List<ComputeShader> guardedCompute = new List<ComputeShader>();
 

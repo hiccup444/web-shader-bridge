@@ -8,38 +8,257 @@ using UnityEngine.Rendering;
 
 namespace Fieldwork.WebShaderBridge.Editor
 {
-    internal sealed class WebCompiler
+    internal sealed class WebCompiler : IDisposable
     {
         readonly Dictionary<string, string> cache = new Dictionary<string, string>();
+        readonly Dictionary<string, HashSet<(string name, string kind)>> samplers = new Dictionary<string, HashSet<(string, string)>>();
         readonly Dictionary<(Shader, int, int), PassInput> passInputs = new Dictionary<(Shader, int, int), PassInput>();
         readonly Dictionary<Shader, List<(int start, string text)>> subSources = new Dictionary<Shader, List<(int, string)>>();
+        readonly Dictionary<Shader, string> sharedSources = new Dictionary<Shader, string>();
+        readonly HashSet<Shader> generated = new HashSet<Shader>();
+        readonly Dictionary<Shader, Shader> layouts = new Dictionary<Shader, Shader>();
+        readonly Dictionary<Shader, string> layoutTags = new Dictionary<Shader, string>();
+        readonly Dictionary<Shader, string> fallbacks = new Dictionary<Shader, string>();
+        readonly Dictionary<string, (string text, string[] keywords)> linkedSources = new Dictionary<string, (string, string[])>(StringComparer.Ordinal);
+        readonly HashSet<string> checkingFallbacks = new HashSet<string>();
+        readonly Dictionary<string, string[]> usedFallbacks = new Dictionary<string, string[]>();
+        internal readonly HashSet<Shader> vertexLimit = new HashSet<Shader>();
+        readonly Dictionary<(Shader, int), (string[] text, string[] linked)> authoredPrograms =
+            new Dictionary<(Shader, int), (string[], string[])>();
         sealed class PassInput
         {
             internal HashSet<string> declared;
-            internal string[][] required;
-            internal string[][] restrictions;
-            internal (string feature, string[] keywords)[] requirements;
+            internal string program;
+            internal string authored;
+            internal bool backend;
         }
         readonly bool urp;
+        readonly Action<string, float> progress;
+        [Flags]
+        enum Renderer { Forward = 1, TwoD = 2 }
+        readonly Dictionary<int, Renderer[]> rendererChoices = new Dictionary<int, Renderer[]>();
+        readonly RenderPipelineAsset[] pipelines;
         readonly BuiltinShaderDefine[] defines;
-        public WebCompiler(bool urp)
+        readonly HashSet<string> platform;
+        readonly bool lodCrossFade;
+        public WebCompiler(bool urp, RenderPipelineAsset[] pipelines = null, Action<string, float> progress = null)
         {
             this.urp = urp;
+            this.progress = progress;
+            this.pipelines = urp ? (pipelines ?? Inventory.WebPipelines()).Where(p => p).ToArray() : Array.Empty<RenderPipelineAsset>();
+            lodCrossFade = urp && (this.pipelines.Length == 0 || this.pipelines.Any(p =>
+            {
+                using var data = new SerializedObject(p);
+                return data.FindProperty("m_EnableLODCrossFade")?.boolValue != false;
+            }));
             defines = ShaderUtil.GetShaderPlatformKeywordsForBuildTarget(ShaderCompilerPlatform.GLES3x, BuildTarget.WebGL)
                 .Where(k => k != BuiltinShaderDefine.SHADER_API_GLES31 && k != BuiltinShaderDefine.SHADER_API_GLES32)
                 .Append(BuiltinShaderDefine.SHADER_API_GLES30).Distinct().ToArray();
+            platform = new HashSet<string>(defines.Select(d => d.ToString()), StringComparer.Ordinal);
         }
 
-        public string Check(Shader shader, string[] keywords)
+        public string Check(Shader shader, string[] keywords, int? passIndex = null, int cameraRenderer = -1,
+            HashSet<(string name, string kind)> observed = null, HashSet<string> selectedFallbacks = null)
         {
             if (!shader || shader.name == "Hidden/InternalErrorShader") return "Missing shader reference.";
-            string key = shader.GetInstanceID() + ":" + string.Join(" ", keywords.OrderBy(k => k));
+            if (string.IsNullOrEmpty(shader.name)) return "Unity could not import the shader. Check its ShaderLab syntax and importer messages.";
+            string key = shader.GetInstanceID() + ":" + passIndex + ":" + cameraRenderer + ":" + string.Join(" ", keywords.OrderBy(k => k));
             if (!cache.TryGetValue(key, out var result))
             {
-                result = Compile(shader, keywords);
-                cache.Add(key, result);
+                var resources = new HashSet<(string, string)>();
+                var selected = new HashSet<string>();
+                result = Compile(shader, keywords, passIndex, cameraRenderer, resources, out bool noBackend);
+                if (result != null && noBackend && !generated.Contains(shader) && !string.IsNullOrEmpty(fallbacks[shader]) && checkingFallbacks.Add(key))
+                {
+                    try
+                    {
+                        string name = fallbacks[shader];
+                        var fallback = Shader.Find(name);
+                        if (fallback && fallback != shader && !name.EndsWith("/FallbackError", StringComparison.Ordinal) &&
+                            Check(fallback, keywords, passIndex, cameraRenderer, resources) == null)
+                        {
+                            result = null;
+                            selected.Add(name);
+                        }
+                    }
+                    finally { checkingFallbacks.Remove(key); }
+                }
+                const string lod = "LOD_FADE_CROSSFADE";
+                if (result == null && lodCrossFade && !keywords.Contains(lod))
+                {
+                    var keyword = Layout(shader).keywordSpace.FindKeyword(lod);
+                    if (keyword.isValid && keyword.isOverridable)
+                        result = Check(shader, keywords.Append(lod).ToArray(), passIndex, cameraRenderer, resources, selected);
+                }
+                samplers[key] = resources;
+                usedFallbacks[key] = selected.Count == 0 ? Array.Empty<string>() : selected.ToArray();
+                cache[key] = result;
             }
+            if (result == null && observed != null) observed.UnionWith(samplers[key]);
+            if (result == null && selectedFallbacks != null) selectedFallbacks.UnionWith(usedFallbacks[key]);
             return result;
+        }
+
+        internal Shader CreateCandidate(string code)
+        {
+            var shader = ShaderUtil.CreateShaderAsset(code, false);
+            if (shader)
+            {
+                generated.Add(shader);
+                ReadPrograms(shader, code);
+            }
+            return shader;
+        }
+
+        void ReadPrograms(Shader shader, string code)
+        {
+            layouts.Add(shader, null);
+            string masked = ShaderSource.WithoutComments(code);
+            var regions = ShaderSource.Subshaders(masked);
+            subSources.Add(shader, regions);
+            sharedSources.Add(shader, regions.Count == 0 ? "" : ShaderSource.Shared(masked.Substring(0, regions[0].start)));
+            fallbacks.Add(shader, ShaderSource.DeclaredFallback(masked));
+            string backend = null;
+            switch (SystemInfo.graphicsDeviceType)
+            {
+                case GraphicsDeviceType.Direct3D11: case GraphicsDeviceType.Direct3D12: backend = "d3d11"; break;
+                case GraphicsDeviceType.Metal: backend = "metal"; break;
+                case GraphicsDeviceType.Vulkan: backend = "vulkan"; break;
+                case GraphicsDeviceType.OpenGLCore: backend = "glcore"; break;
+                case GraphicsDeviceType.OpenGLES3: backend = "gles3"; break;
+            }
+            string LinkedLayout(string name)
+            {
+                var donor = Shader.Find(name);
+                if (!donor || donor == shader) return null;
+                var proxy = Layout(donor);
+                if (proxy == donor) return null;
+                ShaderUtil.RegisterShader(proxy);
+                return proxy.name;
+            }
+            string probe = ShaderSource.EditorProbe(code, AssetDatabase.GetAssetPath(shader), backend, masked, regions, LinkedLayout, out var tag);
+            layoutTags.Add(shader, tag);
+            if (probe != null) layouts[shader] = ShaderUtil.CreateShaderAsset(probe, false);
+        }
+
+        internal Shader Layout(Shader shader)
+        {
+            if (!layouts.TryGetValue(shader, out var probe))
+            {
+                ReadPrograms(shader, ShaderSource.Read(shader));
+                probe = layouts[shader];
+            }
+            return probe ? probe : shader;
+        }
+
+        (string text, string[] keywords) LinkedSource(string path)
+        {
+            if (linkedSources.TryGetValue(path, out var saved)) return saved;
+            linkedSources[path] = ("", Array.Empty<string>());
+            int split = path.LastIndexOf('/');
+            if (split <= 0) return linkedSources[path];
+            var donor = Shader.Find(path.Substring(0, split));
+            if (!donor) return linkedSources[path];
+            var layout = Layout(donor);
+            var data = ShaderUtil.GetShaderData(layout);
+            string name = path.Substring(split + 1);
+            var regions = subSources[donor];
+            for (int s = 0; s < data.SerializedSubshaderCount; s++)
+            {
+                var sub = data.GetSerializedSubshader(s);
+                int index = s;
+                if (layoutTags[donor] != null && !int.TryParse(sub.FindTagValue(new ShaderTagId(layoutTags[donor])).name, out index)) continue;
+                for (int p = 0; p < sub.PassCount; p++)
+                {
+                    var pass = sub.GetPass(p);
+                    if (!string.Equals(pass.Name, name, StringComparison.OrdinalIgnoreCase)) continue;
+                    string body = index >= 0 && index < regions.Count ? regions[index].text : "";
+                    var programs = ShaderSource.AuthoredPrograms(body, sharedSources[donor], sub.PassCount, out var linked);
+                    var input = linked[p] == null
+                        ? (text: programs[p], keywords: ShaderUtil.GetPassKeywords(layout, new PassIdentifier((uint)s, (uint)p)).Select(k => k.name).ToArray())
+                        : LinkedSource(linked[p]);
+                    linkedSources[path] = input;
+                    if (!ShaderSource.ExcludesWebRenderer(input.text, platform)) return input;
+                }
+            }
+            return linkedSources[path];
+        }
+
+        internal string CandidateSource(Shader shader, out string edits, string[] textures = null, bool webOnly = false)
+        {
+            var code = ShaderSource.Candidate(shader, out edits, urp, textures, Layout(shader), layoutTags[shader]);
+            if (!webOnly || code == null) return code;
+            var restricted = ShaderSource.ForWebRenderer(code);
+            if (restricted == null) return null;
+            edits += "\nCompile the generated copy for gles3 only. Test vertex output limits on your target devices.";
+            return restricted;
+        }
+
+        internal Material BuildMaterial(Material source, Shader target, List<PropertyMap> properties, List<KeywordMap> keywords, bool sameLayout)
+        {
+            if (sameLayout) return MaterialBuilder.Create(source, target, properties, keywords, true);
+            Shader sourceLayout = source.shader ? Layout(source.shader) : null;
+            Shader targetLayout = Layout(target);
+            Material input = source;
+            var copies = new List<Material>();
+            try
+            {
+                if (sourceLayout && sourceLayout != source.shader)
+                {
+                    var chain = new Stack<Material>();
+                    for (var owner = source; owner; owner = owner.parent) chain.Push(owner);
+                    Material parent = null;
+                    foreach (var owner in chain)
+                    {
+                        var copy = UnityEngine.Object.Instantiate(owner);
+                        copies.Add(copy);
+                        using var data = new SerializedObject(copy);
+                        data.FindProperty("m_Shader").objectReferenceValue = sourceLayout;
+                        data.ApplyModifiedPropertiesWithoutUndo();
+                        if (parent) copy.parent = parent;
+                        parent = copy;
+                    }
+                    input = parent;
+                }
+                var result = MaterialBuilder.Create(input, targetLayout, properties, keywords);
+                if (targetLayout != target)
+                {
+                    using var data = new SerializedObject(result);
+                    data.FindProperty("m_Shader").objectReferenceValue = target;
+                    data.ApplyModifiedPropertiesWithoutUndo();
+                }
+                return result;
+            }
+            finally
+            {
+                for (int i = copies.Count - 1; i >= 0; i--) UnityEngine.Object.DestroyImmediate(copies[i]);
+            }
+        }
+
+        public void Dispose()
+        {
+            foreach (var probe in layouts.Values) if (probe) UnityEngine.Object.DestroyImmediate(probe);
+            layouts.Clear();
+        }
+
+        internal static bool UsesWebGlsl(byte[] program)
+        {
+            const string directive = "#version";
+            for (int i = 0; i + directive.Length < program.Length; i++)
+            {
+                if (program[i] != '#') continue;
+                int j = 1;
+                while (j < directive.Length && program[i + j] == directive[j]) j++;
+                if (j != directive.Length) continue;
+                int start = i + j;
+                while (start < program.Length && (program[start] == ' ' || program[start] == '\t')) start++;
+                if (start + 2 >= program.Length) continue;
+                int version = 0;
+                for (j = start; j < start + 3 && program[j] >= '0' && program[j] <= '9'; j++)
+                    version = version * 10 + program[j] - '0';
+                if (j == start + 3 && version > 300) return false;
+            }
+            return true;
         }
 
         static readonly HashSet<string> Skipped = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -48,18 +267,53 @@ namespace Fieldwork.WebShaderBridge.Editor
         };
         internal static bool SkipPass(string mode) => Skipped.Contains(mode ?? "");
 
-        static bool LegacyColor(string mode) => string.Equals(mode, "ForwardBase", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(mode, "ForwardAdd", StringComparison.OrdinalIgnoreCase);
-
-        string Compile(Shader shader, string[] keywords)
+        static Renderer CameraRenderer(RenderPipelineAsset pipeline, int index)
         {
-            if (!subSources.TryGetValue(shader, out var regions))
-                subSources.Add(shader, regions = ShaderSource.Subshaders(ShaderSource.WithoutComments(ShaderSource.Read(shader))));
-            var data = ShaderUtil.GetShaderData(shader);
+            using var asset = new SerializedObject(pipeline);
+            var list = asset.FindProperty("m_RendererDataList");
+            int i = index;
+            if (list == null || i < 0 || i >= list.arraySize || !list.GetArrayElementAtIndex(i).objectReferenceValue)
+                i = asset.FindProperty("m_DefaultRendererIndex")?.intValue ?? 0;
+            if (list == null || i < 0 || i >= list.arraySize) return 0;
+            for (var type = list.GetArrayElementAtIndex(i).objectReferenceValue?.GetType(); type != null; type = type.BaseType)
+            {
+                if (type.FullName == "UnityEngine.Rendering.Universal.Renderer2DData") return Renderer.TwoD;
+                if (type.FullName == "UnityEngine.Rendering.Universal.UniversalRendererData") return Renderer.Forward;
+            }
+            return 0;
+        }
+
+        static Renderer ColorRenderers(string mode)
+        {
+            switch (mode?.ToUpperInvariant())
+            {
+                case null: case "": case "SRPDEFAULTUNLIT": return Renderer.Forward | Renderer.TwoD;
+                case "UNIVERSALFORWARD": case "UNIVERSALFORWARDONLY": return Renderer.Forward;
+                case "UNIVERSAL2D": return Renderer.TwoD;
+                default: return 0;
+            }
+        }
+
+        static readonly HashSet<string> Auxiliary = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { "ShadowCaster", "DepthOnly", "DepthNormals", "DepthNormalsOnly", "NormalsRendering" };
+
+        string Compile(Shader shader, string[] keywords, int? passIndex, int cameraRenderer, HashSet<(string, string)> resources, out bool noBackend)
+        {
+            noBackend = true;
+            if (!rendererChoices.TryGetValue(cameraRenderer, out var renderers))
+            {
+                renderers = pipelines.Length == 0 ? new[] { Renderer.Forward } :
+                    pipelines.Select(p => CameraRenderer(p, cameraRenderer)).Distinct().ToArray();
+                rendererChoices.Add(cameraRenderer, renderers);
+            }
+            var layout = Layout(shader);
+            var regions = subSources[shader];
+            var data = ShaderUtil.GetShaderData(layout);
             var errors = new List<string>();
             string variant = keywords.Length == 0 ? "<default>" : string.Join(" ", keywords);
             for (int s = 0; s < data.SerializedSubshaderCount; s++)
             {
+                resources.Clear();
                 var sub = data.GetSerializedSubshader(s);
                 string pipeline = sub.FindTagValue(new ShaderTagId("RenderPipeline")).name;
                 if (!string.IsNullOrEmpty(pipeline) && (!urp || !string.Equals(pipeline, "UniversalPipeline", StringComparison.OrdinalIgnoreCase)))
@@ -69,44 +323,80 @@ namespace Fieldwork.WebShaderBridge.Editor
                 }
                 var modes = Enumerable.Range(0, sub.PassCount)
                     .Select(p => sub.GetPass(p).FindTagValue(new ShaderTagId("LightMode")).name).ToArray();
-                if (urp && modes.Any(LegacyColor) && !modes.Any(m => string.IsNullOrEmpty(m) ||
-                    new[] { "UniversalForward", "UniversalForwardOnly", "SRPDefaultUnlit" }.Contains(m, StringComparer.OrdinalIgnoreCase)))
+                int authoredIndex = s;
+                if (layoutTags[shader] != null &&
+                    !int.TryParse(sub.FindTagValue(new ShaderTagId(layoutTags[shader])).name, out authoredIndex)) continue;
+                if (sub.PassCount == 0) continue;
+                string body = authoredIndex >= 0 && authoredIndex < regions.Count ? regions[authoredIndex].text : "";
+                PassInput Input(int p)
                 {
-                    errors.Add(shader.name + " / subshader " + s + " [" + variant + "]: Built-in forward lighting passes require a URP fallback.");
+                    if (passInputs.TryGetValue((shader, s, p), out var existing)) return existing;
+                    if (!authoredPrograms.TryGetValue((shader, s), out var source))
+                    {
+                        var programs = ShaderSource.AuthoredPrograms(body, sharedSources[shader], sub.PassCount, out var linked);
+                        authoredPrograms.Add((shader, s), source = (programs, linked));
+                    }
+                    var id = new PassIdentifier((uint)s, (uint)p);
+                    var pass = sub.GetPass(p);
+                    string program = ShaderSource.WithoutComments(pass.SourceCode ?? "");
+                    var link = source.linked[p];
+                    var donor = link == null ? default : LinkedSource(link);
+                    string authored = link == null ? source.text[p] : donor.text;
+                    bool backend = !ShaderSource.ExcludesWebRenderer(authored, platform) && !ShaderSource.ExcludesWebRenderer(program, platform);
+#if UNITY_6000_3_OR_NEWER
+                    // Linked passes can report false here even when the imported donor supplies valid GLES bytecode.
+                    backend &= source.linked[p] != null && source.linked[p].EndsWith("/" + pass.Name, StringComparison.OrdinalIgnoreCase) ||
+                        ShaderUtil.IsGraphicsAPISupported(layout, in id, GraphicsDeviceType.OpenGLES3);
+#endif
+                    var input = new PassInput {
+                        program = program, authored = authored, backend = backend,
+                        declared = new HashSet<string>(link != null ? donor.keywords : pass.IsGrabPass ? Array.Empty<string>() :
+                            ShaderUtil.GetPassKeywords(layout, id).Select(k => k.name), StringComparer.Ordinal)
+                    };
+                    passInputs.Add((shader, s, p), input);
+                    return input;
+                }
+                if (sub.PassCount > 0 && !Enumerable.Range(0, sub.PassCount).Any(p => Input(p).backend))
+                {
+                    errors.Add(shader.name + " / subshader " + s + " [" + variant + "]: all passes exclude the WebGL 2 renderer.");
                     continue;
                 }
+                noBackend = false;
+                if (passIndex.HasValue && (passIndex.Value < 0 || passIndex.Value >= sub.PassCount))
+                    return shader.name + " / subshader " + s + ": renderer feature requests missing pass index " + passIndex + ".";
                 var failures = new List<string>();
                 int compiled = 0;
+                Renderer color = 0;
                 bool compilerError = false;
                 for (int p = 0; p < sub.PassCount; p++)
                 {
                     var pass = sub.GetPass(p);
-                    if (SkipPass(modes[p]) || (urp && LegacyColor(modes[p]))) continue;
+                    if (passIndex.HasValue ? passIndex.Value != p : SkipPass(modes[p])) continue;
                     if (pass.IsGrabPass)
                     {
                         if (urp) failures.Add(shader.name + " / subshader " + s + " / pass " + p + " [" + variant +
                             "]: URP needs a scene-color or renderer-feature fallback for GrabPass.");
                         continue;
                     }
-                    if (!passInputs.TryGetValue((shader, s, p), out var input))
+                    Renderer drawable = ColorRenderers(modes[p]);
+                    if (!passIndex.HasValue && urp && !renderers.Any(r => (r & drawable) != 0) && !Auxiliary.Contains(modes[p])) continue;
+                    var input = Input(p);
+                    if (!input.backend)
                     {
-                        string program = ShaderSource.WithoutComments(pass.SourceCode ?? "");
-                        string body = s < regions.Count ? regions[s].text : "";
-                        string authored = ShaderSource.SinglePass(body) || ShaderSource.SingleSurface(body) ? body : "";
-                        var id = new PassIdentifier((uint)s, (uint)p);
-                        input = new PassInput
-                        {
-                            declared = new HashSet<string>(ShaderUtil.GetPassKeywords(shader, id).Select(k => k.name), StringComparer.Ordinal),
-                            required = ShaderSource.RequiredKeywordSets(program),
-                            restrictions = ShaderSource.Restrictions(program).Concat(ShaderSource.Restrictions(authored)).ToArray(),
-                            requirements = ShaderSource.UnsupportedRequirements(program).Concat(ShaderSource.UnsupportedRequirements(authored)).ToArray()
-                        };
-                        passInputs.Add((shader, s, p), input);
+                        failures.Add(shader.name + " / subshader " + s + " / pass " + p + " " + pass.Name + " [" + variant +
+                            "]: the source pragma or imported pass excludes the WebGL 2 renderer.");
+                        continue;
                     }
-                    string[] passKeys = ShaderSource.PassKeywords(input.required, keywords.Where(input.declared.Contains));
+                    var active = new HashSet<string>(keywords.Where(input.declared.Contains), StringComparer.Ordinal);
+                    var groups = ShaderSource.RequiredKeywordSets(input.program, input.declared, active, platform);
+                    string[] passKeys = ShaderSource.PassKeywords(groups, active);
+                    active.UnionWith(passKeys);
                     string label = shader.name + " / subshader " + s + " / pass " + p + " " + pass.Name + " [" +
                         (passKeys.Length == 0 ? "<default>" : string.Join(" ", passKeys)) + "]";
-                    var missing = input.requirements.Where(r => r.keywords.Length == 0 || r.keywords.Any(passKeys.Contains))
+                    progress?.Invoke(label, (float)p / sub.PassCount);
+                    var requirements = ShaderSource.UnsupportedRequirements(input.program, input.declared, active, platform)
+                        .Concat(ShaderSource.UnsupportedRequirements(input.authored, input.declared, active, platform));
+                    var missing = requirements.Where(r => r.keywords.Length == 0 || r.keywords.Any(active.Contains))
                         .Select(r => r.feature).Distinct().ToArray();
                     if (missing.Length > 0)
                     {
@@ -119,7 +409,9 @@ namespace Fieldwork.WebShaderBridge.Editor
                         failures.Add(label + ": WebGL 2 needs a raster fallback for geometry or tessellation stages.");
                         continue;
                     }
-                    bool restricted = input.restrictions.Any(keys => keys.Length == 0 || keys.Any(passKeys.Contains));
+                    var restrictions = ShaderSource.Restrictions(input.program, input.declared, active, platform)
+                        .Concat(ShaderSource.Restrictions(input.authored, input.declared, active, platform));
+                    bool restricted = restrictions.Any(keys => keys.Length == 0 || keys.Any(active.Contains));
                     if (restricted)
                     {
                         failures.Add(label + ": the source pragma excludes WebGL 2 or requires a higher shader target.");
@@ -134,8 +426,38 @@ namespace Fieldwork.WebShaderBridge.Editor
                         }
                     if (!result.Success || result.ShaderData == null || result.ShaderData.Length == 0)
                         failures.Add(label + ": GLES3 returned no usable program.");
-                    else compiled++;
+                    else
+                    {
+                        if (!UsesWebGlsl(result.ShaderData))
+                        {
+                            failures.Add(label + ": the compiler emitted a GLSL ES version above 3.00. Lower the target or map a WebGL 2 fallback.");
+                            continue;
+                        }
+#if UNITY_EDITOR_WIN
+                        if (generated.Contains(shader) && layout == shader && (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D11 ||
+                            SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D12))
+                        {
+                            // Unity can replay Editor import errors while serializing a Web-only material table.
+                            var desktop = pass.CompileVariant(ShaderType.Vertex, passKeys, ShaderCompilerPlatform.D3D, BuildTarget.StandaloneWindows64);
+                            foreach (var message in desktop.Messages ?? Array.Empty<ShaderMessage>())
+                                if (message.severity == ShaderCompilerMessageSeverity.Error)
+                                {
+                                    if (message.message.IndexOf("X4571", StringComparison.OrdinalIgnoreCase) >= 0) vertexLimit.Add(shader);
+                                    failures.Add(label + ": Unity's D3D vertex importer reported " + message.message.TrimEnd('.') +
+                                        ". Review the generated copy or choose a fallback.");
+                                    compilerError = true;
+                                }
+                        }
+#endif
+                        compiled++;
+                        color |= drawable;
+                        resources.UnionWith(IntegerSamplers.Read(result.ShaderData));
+                    }
                 }
+                if (urp && !passIndex.HasValue && failures.Count == 0 && !renderers.All(r => (r & color) != 0))
+                    return shader.name + " / subshader " + s + " [" + variant + "]: no color pass for the configured Web URP renderer. LightMode: " +
+                        string.Join(", ", modes.Select(m => string.IsNullOrEmpty(m) ? "<untagged>" : m)) +
+                        ". Use a forward or Universal2D color pass for the selected renderer, or map a raster fallback. Custom renderer features need a player test.";
                 if (compiled > 0 && failures.Count == 0) return null;
                 errors.AddRange(failures);
                 if (compilerError) break;

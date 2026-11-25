@@ -1,0 +1,91 @@
+pipeline	shader	keywords	pass	expected
+both	Assets/Upstream/Bokeh/Bokeh.shader			keep
+both	Assets/Upstream/Bokeh/Bokeh.shader		0	keep
+both	Assets/Upstream/Bokeh/Bokeh.shader		1	keep
+both	Assets/Upstream/Bokeh/Bokeh.shader		2	keep
+both	Assets/Upstream/Bokeh/Bokeh.shader		3	keep
+both	Assets/Upstream/Bokeh/Bokeh.shader		4	keep
+both	Assets/Upstream/Bokeh/Bokeh.shader		5	keep
+both	Assets/Upstream/Bokeh/Bokeh.shader		6	keep
+both	Assets/Upstream/Bokeh/Bokeh.shader		7	keep
+builtin	Assets/Upstream/Mochie/Glass Shader/Glass Two Pass.shader			convert
+builtin	Assets/Upstream/Mochie/Glass Shader/Glass Two Pass.shader	LTCGI		fallback
+builtin	Assets/Upstream/Mochie/Glass Shader/Glass Two Pass.shader	_EMISSION_ON		convert
+builtin	Assets/Upstream/Mochie/Glass Shader/Glass Two Pass.shader	_NORMALMAP_ON		convert
+builtin	Assets/Upstream/Mochie/Glass Shader/Glass.shader			convert
+builtin	Assets/Upstream/Mochie/Glass Shader/Glass.shader	LTCGI		fallback
+builtin	Assets/Upstream/Mochie/Glass Shader/Glass.shader	_EMISSION_ON		convert
+builtin	Assets/Upstream/Mochie/Glass Shader/Glass.shader	_NORMALMAP_ON		convert
+builtin	Assets/Upstream/Mochie/LED Shader/LED Screen (Transparent).shader			convert
+builtin	Assets/Upstream/Mochie/LED Shader/LED Screen.shader			convert
+builtin	Assets/Upstream/Mochie/Particle Shader/Particles.shader			convert
+builtin	Assets/Upstream/Mochie/Particle Shader/Particles.shader	SOFTPARTICLES_ON		convert
+builtin	Assets/Upstream/Mochie/Particle Shader/Particles.shader	_AUDIOLINK_ON		convert
+builtin	Assets/Upstream/Mochie/Particle Shader/Particles.shader	_EMISSION_ON		convert
+builtin	Assets/Upstream/Mochie/Particle Shader/Particles.shader	_NORMALMAP_ON		convert
+builtin	Assets/Upstream/Mochie/Particle Shader/Particles.shader	_NORMALMAP_ON _EMISSION_ON _ALPHATEST_ON		convert
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard Lite.shader			web-only
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard Lite.shader	LTCGI		fallback
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard Lite.shader	_AUDIOLINK_ON		web-only
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard Lite.shader	_DETAIL_MAINTEX_ON _DETAIL_NORMAL_ON		web-only
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard Lite.shader	_EMISSION_ON		web-only
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard Lite.shader	_NORMALMAP_ON		web-only
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard Lite.shader	_NORMALMAP_ON _EMISSION_ON _ALPHATEST_ON		web-only
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard Mobile.shader			web-only
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard Mobile.shader	LTCGI		fallback
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard Mobile.shader	_AUDIOLINK_ON		web-only
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard Mobile.shader	_DETAIL_MAINTEX_ON _DETAIL_NORMAL_ON		web-only
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard Mobile.shader	_EMISSION_ON		web-only
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard Mobile.shader	_NORMALMAP_ON		web-only
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard Mobile.shader	_NORMALMAP_ON _EMISSION_ON _ALPHATEST_ON		web-only
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard.shader			web-only
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard.shader	LTCGI		fallback
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard.shader	_AUDIOLINK_ON		web-only
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard.shader	_DETAIL_MAINTEX_ON _DETAIL_NORMAL_ON		web-only
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard.shader	_EMISSION_ON		web-only
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard.shader	_NORMALMAP_ON		web-only
+builtin	Assets/Upstream/Mochie/Standard Shader/Standard.shader	_NORMALMAP_ON _EMISSION_ON _ALPHATEST_ON		web-only
+builtin	Assets/Upstream/Mochie/Water Shader/Underwater Visuals.shader			keep
+builtin	Assets/Upstream/Mochie/Water Shader/Water.shader			web-only
+builtin	Assets/Upstream/Mochie/Water Shader/Water.shader	LTCGI		fallback
+builtin	Assets/Upstream/Mochie/Water Shader/Water.shader	_AUDIOLINK_ON		web-only
+builtin	Assets/Upstream/Mochie/Water Shader/Water.shader	_EMISSION_ON		web-only
+urp	Assets/Upstream/Nilo/SimpleURPToonLitOutlineExample.shader			convert
+urp	Assets/Upstream/Nilo/SimpleURPToonLitOutlineExample.shader	_UseAlphaClipping		convert
+urp	Assets/Upstream/Noise/ImageGenerator.shadergraph			keep
+urp	Assets/Upstream/Noise/ImageGenerator.shadergraph	_NOISEFUNC_CLASSIC _COORDTYPE_TWO		keep
+urp	Assets/Upstream/Noise/ImageGenerator.shadergraph	_NOISEFUNC_SIMPLEX _COORDTYPE_THREE		keep
+both	Assets/Upstream/UIExtensions/SoftMaskShader.shader			keep
+both	Assets/Upstream/UIExtensions/UI Particle Add.shader			keep
+both	Assets/Upstream/UIExtensions/UI Particle Add.shader	SOFTPARTICLES_ON		keep
+both	Assets/Upstream/UIExtensions/UI Particle Add.shader	UNITY_UI_ALPHACLIP		keep
+both	Assets/Upstream/UIExtensions/UI Particle AddMultiply.shader			keep
+both	Assets/Upstream/UIExtensions/UI Particle AddMultiply.shader	SOFTPARTICLES_ON		keep
+both	Assets/Upstream/UIExtensions/UI Particle AddMultiply.shader	UNITY_UI_ALPHACLIP		keep
+both	Assets/Upstream/UIExtensions/UI Particle AddSmooth.shader			keep
+both	Assets/Upstream/UIExtensions/UI Particle AddSmooth.shader	SOFTPARTICLES_ON		keep
+both	Assets/Upstream/UIExtensions/UI Particle AddSmooth.shader	UNITY_UI_ALPHACLIP		keep
+both	Assets/Upstream/UIExtensions/UI Particle Alpha Blend.shader			keep
+both	Assets/Upstream/UIExtensions/UI Particle Alpha Blend.shader	SOFTPARTICLES_ON		keep
+both	Assets/Upstream/UIExtensions/UI Particle Alpha Blend.shader	UNITY_UI_ALPHACLIP		keep
+both	Assets/Upstream/UIExtensions/UI Particle Blend.shader			keep
+both	Assets/Upstream/UIExtensions/UI Particle Blend.shader	SOFTPARTICLES_ON		keep
+both	Assets/Upstream/UIExtensions/UI Particle Blend.shader	UNITY_UI_ALPHACLIP		keep
+both	Assets/Upstream/UIExtensions/UI Particle Multiply.shader			keep
+both	Assets/Upstream/UIExtensions/UI Particle Multiply.shader	SOFTPARTICLES_ON		keep
+both	Assets/Upstream/UIExtensions/UI Particle Multiply.shader	UNITY_UI_ALPHACLIP		keep
+both	Assets/Upstream/UIExtensions/UI Particle MultiplyDouble.shader			keep
+both	Assets/Upstream/UIExtensions/UI Particle MultiplyDouble.shader	SOFTPARTICLES_ON		keep
+both	Assets/Upstream/UIExtensions/UI Particle MultiplyDouble.shader	UNITY_UI_ALPHACLIP		keep
+both	Assets/Upstream/UIExtensions/UI Particle Premultiply Blend.shader			keep
+both	Assets/Upstream/UIExtensions/UI Particle Premultiply Blend.shader	SOFTPARTICLES_ON		keep
+both	Assets/Upstream/UIExtensions/UI Particle Premultiply Blend.shader	UNITY_UI_ALPHACLIP		keep
+urp	Assets/Upstream/UIExtensions/UI Particle VertexLit Blended.shader			fallback
+builtin	Assets/Upstream/UIExtensions/UI Particle VertexLit Blended.shader			keep
+both	Assets/Upstream/UIExtensions/UIAdditive.shader			keep
+both	Assets/Upstream/UIExtensions/UIImageCrop.shader			keep
+both	Assets/Upstream/UIExtensions/UILinearDodge.shader			keep
+both	Assets/Upstream/UIExtensions/UIMultiply.shader			keep
+both	Assets/Upstream/UIExtensions/UIParticleHidden.shader			keep
+both	Assets/Upstream/UIExtensions/UIScreen.shader			keep
+both	Assets/Upstream/UIExtensions/UISoftAdditive.shader			keep

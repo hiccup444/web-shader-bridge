@@ -104,6 +104,8 @@ namespace Fieldwork.WebShaderBridge.Verification
                     Debug.Log("CONTROL " + control.name + " changed=" + changed + "/" + previous.Length);
                 }
             }
+            var blit = GetComponent<CommunityBlits>();
+            if (blit) ok &= blit.Check();
             int columns = Math.Min(test.Length, 3);
             int rows = (test.Length + columns - 1) / columns;
             subject.gameObject.SetActive(false);

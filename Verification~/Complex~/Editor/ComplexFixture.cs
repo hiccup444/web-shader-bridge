@@ -67,7 +67,7 @@ namespace Fieldwork.WebShaderBridge.Verification
                     string code = ShaderSource.Candidate(shader, out string diff, Urp);
                     if (code != null)
                     {
-                        var generated = ShaderUtil.CreateShaderAsset(code, false);
+                        var generated = compiler.CreateCandidate(code);
                         try { results[results.Count - 1] += "\nCANDIDATE " + diff + "\n" + (compiler.Check(generated, keys) ?? "VERIFIED"); }
                         finally { UnityEngine.Object.DestroyImmediate(generated); }
                     }

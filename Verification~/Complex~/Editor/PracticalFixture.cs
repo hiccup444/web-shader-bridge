@@ -147,7 +147,7 @@ namespace Fieldwork.WebShaderBridge.Verification
 
         public static void VerifyField()
         {
-            var audit = Audit.Run(new[] { FieldScene }, true, false);
+            var audit = ReviewPrimaryPasses(FieldScene, false);
             File.WriteAllText("field-audit.txt", audit.Text);
             WebBuild.Check(audit);
             if (audit.recipe.entries.Count != (Urp ? 0 : 2)) throw new Exception("Unexpected field plan.\n" + audit.Text);

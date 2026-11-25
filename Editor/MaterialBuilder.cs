@@ -57,6 +57,14 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         static bool Scalar(ShaderPropertyType kind) => kind == ShaderPropertyType.Float || kind == ShaderPropertyType.Range;
 
+        internal static bool Compatible(Shader source, int from, Shader target, int to)
+        {
+            var a = source.GetPropertyType(from);
+            var b = target.GetPropertyType(to);
+            if (a == ShaderPropertyType.Texture && b == a) return source.GetPropertyTextureDimension(from) == target.GetPropertyTextureDimension(to);
+            return a == b || Scalar(a) && Scalar(b);
+        }
+
         static void CopyVariantValues(Material source, Material root, Material result)
         {
             // A cloned variant can omit texture bindings inherited from its parent.
@@ -66,13 +74,9 @@ namespace Fieldwork.WebShaderBridge.Editor
                 string name = target.GetPropertyName(to);
                 int from = source.shader.FindPropertyIndex(name);
                 if (from < 0) continue;
-                var kind = source.shader.GetPropertyType(from);
-                var dest = target.GetPropertyType(to);
-                if (kind != dest && !(Scalar(kind) && Scalar(dest))) continue;
-                if (kind == ShaderPropertyType.Texture &&
-                    source.shader.GetPropertyTextureDimension(from) != target.GetPropertyTextureDimension(to)) continue;
+                if (!Compatible(source.shader, from, target, to)) continue;
                 var owner = PropertyOwner(source, name);
-                if (owner != root) CopyValue(owner, result, name, name, kind);
+                if (owner != root) CopyValue(owner, result, name, name, source.shader.GetPropertyType(from));
             }
         }
 

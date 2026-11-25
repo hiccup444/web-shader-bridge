@@ -42,7 +42,8 @@ namespace Fieldwork.WebShaderBridge.Verification
                 string path = "Assets/Upstream/Poiyomi/" + version + "/Toon/Poiyomi Toon.shader";
                 var original = At(path);
                 var reference = Derived(path, "ReferencePoiyomi" + version.Replace(".", ""),
-                    s => Regex.Replace(s, @"(?m)^([ \t]*#pragma target )5\.0\b", "${1}3.5"));
+                    s => Regex.Replace(s, @"(?m)^([ \t]*#pragma target )5\.0\b", "${1}3.5")
+                        .Replace("mask = asuint(_UdonClusterMask.Load(int3(atlasTexel, 0)));", "mask = uint4(0,0,0,0);"));
                 Material baseReference = null;
                 foreach (bool emission in new[] { false, true })
                 {
@@ -84,9 +85,21 @@ namespace Fieldwork.WebShaderBridge.Verification
         public static void VerifyAvatars()
         {
             var audit = Audit.Run(new[] { Scene }, true, false);
+            const string global = "_UdonClusterMask";
+            var source = At("Assets/Upstream/Poiyomi/10.0/Toon/Poiyomi Toon.shader");
+            var rules = BridgeSettings.instance.optionalTextures;
+            if (!rules.Any(r => r.shader == source && r.texture == global))
+            {
+                if (!audit.integerOptions.Contains((source, global))) throw new InvalidOperationException("Missing Poiyomi integer sampler diagnostic.\n" + audit.Text);
+                rules.Add(new OptionalTextureRule { shader = source, texture = global });
+                BridgeSettings.instance.SaveRules();
+                audit = Audit.Run(new[] { Scene }, true, false);
+            }
             File.WriteAllText("avatar-audit.txt", audit.Text);
             WebBuild.Check(audit);
             if (audit.recipe.entries.Count != 4) throw new InvalidOperationException("Expected four avatar materials.\n" + audit.Text);
+            if (audit.recipe.entries.Count(e => e.optionalTextures != null && e.optionalTextures.SequenceEqual(new[] { global })) != 2)
+                throw new InvalidOperationException("Expected an optional texture rule on both Poiyomi 10 materials.");
             WebBuild.Apply(audit);
         }
     }

@@ -3,10 +3,10 @@ import json
 
 
 def check_sources(project, initial=False):
-    roots = [project / "Assets" / name for name in ("ShaderGallery", "Upstream", "UpstreamPresets")]
+    roots = [project / "Assets" / name for name in ("ShaderGallery", "Upstream", "UpstreamPresets", "TextMesh Pro")]
     roots.extend(project / "Packages" / name for name in (
         "com.deltation.toon-shader", "com.cyanilux.shadergraph-customlighting",
-        "com.coffee.ui-effect", "com.coffee.softmask-for-ugui"))
+        "com.coffee.ui-effect", "com.coffee.softmask-for-ugui", "jp.keijiro.noiseshader"))
     hashes = {
         path.relative_to(project).as_posix(): sha256(path.read_bytes()).hexdigest()
         for root in roots for path in sorted(root.rglob("*")) if path.is_file()

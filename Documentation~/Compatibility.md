@@ -9,7 +9,8 @@ The release baseline is Unity 6000.0.65f1 (a18e2220bd50) on Windows x64. Install
 | URP 2D Renderer 17.0.4 | A converted Sprite Lit material matched the original under red, blue and combined point lights with a secondary normal texture. |
 | Built-in, bundled with 6000.3.17f1 | Built and ran the UnityChan gallery in WebGL 2. |
 | Universal Render Pipeline 17.3.0, Unity 6000.3.17f1 | Built and ran the DELTation and Cyanilux gallery in WebGL 2. |
-| Addressables 2.7.6 | Detection and coverage message verified. A separate Web content build left the catalog-only material intact. |
+| Addressables 2.7.6 | Built a separate Web catalog. A browser player loaded both catalog-only materials by address and drew the Web-compatible one. |
+| Unity UI 2.0.0 and TextMesh Pro Essentials | The fixture renders full and mobile distance-field text on a Canvas with the font atlas, outline and underlay. |
 | High Definition Render Pipeline 17.0.4 | Rejected with instructions for Graphics settings, Web quality overrides and material migration. |
 | Chrome 158.0.8127.37 on Windows | The original, converted and fallback cards rendered green, blue and red. The runtime probe checked material identity and shader names. |
 | Firefox 160.0.1 on Windows | Checked Built-in and URP gallery renders with WebGL 2. |

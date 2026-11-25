@@ -1,13 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.AssetImporters;
 using UnityEngine;
 
 namespace Fieldwork.WebShaderBridge.Editor
 {
-    [ScriptedImporter(3, "webshaderplan")]
+    [ScriptedImporter(4, "webshaderplan")]
     internal sealed class PlanImporter : ScriptedImporter
     {
         public override void OnImportAsset(AssetImportContext ctx)
@@ -24,6 +25,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             var converted = new Dictionary<string, Shader>();
             var inputs = new ShaderInputs();
             var tracked = new HashSet<string>(StringComparer.Ordinal);
+            using var compiler = new WebCompiler(plan.entries.Any(e => e.urp));
             foreach (var entry in plan.entries)
             {
                 string key = entry.material.Key;
@@ -42,7 +44,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 {
                     if (!converted.TryGetValue(entry.shader.Key, out var candidate))
                     {
-                        string code = ShaderSource.Candidate(target, out _, entry.urp);
+                        string code = compiler.CandidateSource(target, out _, entry.optionalTextures, entry.webOnly);
                         if (code == null) throw new InvalidDataException("Conversion changed for " + target.name + ". Preview and Apply again.");
                         candidate = ShaderUtil.CreateShaderAsset(ctx, code, false);
                         ctx.AddObjectToAsset("shader-" + entry.shader.Key, candidate);
@@ -50,7 +52,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     }
                     target = candidate;
                 }
-                var replacement = MaterialBuilder.Create(source, target, entry.properties, entry.keywords, entry.convert);
+                var replacement = compiler.BuildMaterial(source, target, entry.properties, entry.keywords, entry.convert);
                 ctx.AddObjectToAsset("material-" + key, replacement);
                 originals.Add(source);
                 replacements.Add(replacement);

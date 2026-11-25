@@ -27,7 +27,7 @@ namespace Fieldwork.WebShaderBridge.Verification
             string code = transform(source).Replace("Shader \"" + original.name + "\"", "Shader \"Fixture/" + name + "\"");
             if (code == source) throw new Exception("Fixture source did not change.");
             string parent = Path.GetDirectoryName(path).Replace('\\', '/');
-            code = Regex.Replace(code, @"(#include\s+"")([^""]+)("")", m =>
+            code = Regex.Replace(code, @"(#include(?:_with_pragmas)?\s+"")([^""]+)("")", m =>
             {
                 var rel = m.Groups[2].Value;
                 return File.Exists(Path.Combine(Path.GetDirectoryName(ShaderSource.Physical(path)), rel)) ?
@@ -95,7 +95,24 @@ namespace Fieldwork.WebShaderBridge.Verification
             cases.Add(label); originals.Add(reference); subjects.Add(test); names.Add(expected);
         }
 
+        static Audit ReviewPrimaryPasses(string scene, bool loose)
+        {
+            var audit = Audit.Run(new[] { scene }, true, loose);
+            var settings = BridgeSettings.instance;
+            var requested = audit.primaryOptions.Where(s => s.name.StartsWith("Fixture/", StringComparison.Ordinal) &&
+                !settings.primaryShaders.Contains(s)).ToList();
+            if (requested.Count == 0) return audit;
+            settings.primaryShaders.AddRange(requested);
+            settings.SaveRules();
+            return Audit.Run(new[] { scene }, true, loose);
+        }
+
         public static void Prepare()
+        {
+            PrepareGallery(gallery => { if (Urp) PrepareUrp(gallery); else PrepareBuiltin(); });
+        }
+
+        static void PrepareGallery(Action<ComplexGallery> setup)
         {
             ConfigurePipeline();
             if (Directory.Exists(Folder)) throw new Exception("Prepare requires a fresh ShaderGallery folder.");
@@ -114,7 +131,7 @@ namespace Fieldwork.WebShaderBridge.Verification
             mesh.transform.localScale = Vector3.one * 2;
             var gallery = new GameObject("Gallery").AddComponent<ComplexGallery>();
             gallery.controls = Array.Empty<Material>();
-            if (Urp) PrepareUrp(gallery); else PrepareBuiltin();
+            setup(gallery);
             gallery.reference = originals.ToArray(); gallery.test = subjects.ToArray(); gallery.shaderNames = names.ToArray();
             gallery.desktopShaders = subjects.Select(m => m.shader.name).ToArray();
             gallery.cases = cases.ToArray(); gallery.subject = mesh.GetComponent<Renderer>(); gallery.subject.sharedMaterial = subjects[0];
@@ -185,7 +202,7 @@ namespace Fieldwork.WebShaderBridge.Verification
 
         public static void Verify()
         {
-            var audit = Audit.Run(new[] { Scene }, true, true);
+            var audit = ReviewPrimaryPasses(Scene, true);
             File.WriteAllText("gallery-audit.txt", audit.Text);
             WebBuild.Check(audit);
             if (audit.recipe.entries.Count != (Urp ? 5 : 3)) throw new Exception("Unexpected plan:\n" + audit.Text);

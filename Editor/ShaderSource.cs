@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using UnityEditor;
 using PackageInfo = UnityEditor.PackageManager.PackageInfo;
@@ -16,26 +17,45 @@ namespace Fieldwork.WebShaderBridge.Editor
         static readonly Regex Include = new Regex(@"(?m)^([ \t]*#[ \t]*include(?:_with_pragmas)?[ \t]*[""<])([^""<>\r\n]+)(["">])");
         static readonly Regex ShaderName = new Regex(@"(?m)^([ \t]*Shader[ \t]*"")([^""]+)("")");
         static readonly Regex Complex = new Regex(@"\b(?:StructuredBuffer|RW\w*Buffer|ByteAddressBuffer|AppendStructuredBuffer|GraphicsBuffer|RaytracingAccelerationStructure)\b|#[ \t]*pragma[ \t]+(?:geometry|hull|domain|kernel)\b|\btessellate\s*:");
-        static readonly Regex PassDeclaration = new Regex(@"""(?:\\.|[^""\\])*""|\b(?<linked>UsePass)\s*""(?<path>[^""]+)""|\b(?<kind>GrabPass|Pass)\s*\{", RegexOptions.IgnoreCase);
+        const string ProgramBody = @"\b(?:CG|HLSL)(?:PROGRAM|INCLUDE)\b[ \t]*\r?$[\s\S]*?^[ \t]*(?:ENDCG|ENDHLSL)\b";
+        static readonly Regex PassDeclaration = new Regex(@"""(?:\\.|[^""\\])*""|" + ProgramBody +
+            @"|\b(?<linked>UsePass)\s*""(?<path>[^""]+)""|\b(?<kind>GrabPass|Pass)\s*\{", RegexOptions.IgnoreCase | RegexOptions.Multiline);
         static readonly Regex Require = new Regex(@"(?m)^[ \t]*#[ \t]*pragma[ \t]+require[ \t]+([\w \t]+)(?:[ \t]*:[ \t]*([\w \t]+))?");
         static readonly HashSet<string> WebFeatures = new HashSet<string> {
             "derivatives","interpolators10","interpolators15","samplelod","fragcoord","mrt4","integers","2darray","instancing"
         };
-        static readonly Regex Boundaries = new Regex(@"""(?:\\.|[^""\\])*""|\bSubShader\s*\{|[{}]", RegexOptions.IgnoreCase);
+        static readonly Regex Boundaries = new Regex(@"""(?:\\.|[^""\\])*""|" + ProgramBody + @"|\bSubShader\s*\{|[{}]",
+            RegexOptions.IgnoreCase | RegexOptions.Multiline);
+        static readonly Regex TagsAndBraces = new Regex(@"""(?:\\.|[^""\\])*""|" + ProgramBody + @"|\bTags\s*\{|[{}]",
+            RegexOptions.Multiline | RegexOptions.IgnoreCase);
+        static readonly Regex FallbackName = new Regex(@"(?im)^\s*Fallback\s*""([^""]+)""");
         static readonly Regex Comments = new Regex(@"""(?:\\.|[^""\\])*""|//[^\r\n]*|/\*[\s\S]*?\*/");
-        static readonly Regex Program = new Regex(@"(?m)^[ \t]*(?:CGPROGRAM|HLSLPROGRAM)\b[\s\S]*?^[ \t]*(?:ENDCG|ENDHLSL)\b");
-        static readonly Regex SharedProgram = new Regex(@"(?m)^[ \t]*(?:CGINCLUDE|HLSLINCLUDE)\b[\s\S]*?^[ \t]*(?:ENDCG|ENDHLSL)\b");
+        static readonly Regex Program = new Regex(@"(?m)\b(?:CGPROGRAM|HLSLPROGRAM)\b[ \t]*\r?$[\s\S]*?^[ \t]*(?:ENDCG|ENDHLSL)\b");
+        static readonly Regex SharedProgram = new Regex(@"(?m)\b(?:CGINCLUDE|HLSLINCLUDE)\b[ \t]*\r?$[\s\S]*?^[ \t]*(?:ENDCG|ENDHLSL)\b");
         static readonly Regex Surface = new Regex(@"(?m)^[ \t]*#[ \t]*pragma[ \t]+surface\b");
         static readonly Regex LegacyPipeline = new Regex(@"(?i)(\bTags\s*\{[^{}]*?""RenderPipeline""\s*=\s*"")(UniversalRenderPipeline)("")");
+        static readonly Regex PipelineValue = new Regex(@"(?i)\bTags\s*\{[^{}]*?""RenderPipeline""\s*=\s*""([^""]+)""");
         static readonly Regex KeywordSet = new Regex(@"(?m)^[ \t]*#[ \t]*pragma[ \t]+(multi_compile|shader_feature)(?:_local)?(?:_(?:vertex|fragment))?[ \t]+([A-Za-z0-9_ \t]+)");
+        const string UrpLibrary = "Packages/com.unity.render-pipelines.universal/ShaderLibrary/";
+        const string LodHeader = UrpLibrary + "LODCrossFade.hlsl";
 
-        internal static string WithoutComments(string text) => Comments.Replace(text, m => m.Value[0] == '"' ? m.Value :
-            Regex.Replace(m.Value, @"[^\r\n]", " "));
+        internal static string WithoutComments(string text)
+        {
+            char[] masked = null;
+            foreach (Match match in Comments.Matches(text))
+            {
+                if (text[match.Index] == '"') continue;
+                if (masked == null) masked = text.ToCharArray();
+                for (int i = match.Index; i < match.Index + match.Length; i++)
+                    if (masked[i] != '\r' && masked[i] != '\n') masked[i] = ' ';
+            }
+            return masked == null ? text : new string(masked);
+        }
 
-        internal static string[][] RequiredKeywordSets(string masked)
+        internal static string[][] RequiredKeywordSets(string masked, ISet<string> declared = null, ISet<string> enabled = null, ISet<string> platform = null)
         {
             var groups = new List<string[]>();
-            foreach (Match m in WebPragmas.Directives(KeywordSet, masked, true))
+            foreach (Match m in WebPragmas.Directives(KeywordSet, masked, false, declared, enabled, platform))
             {
                 var options = m.Groups[2].Value.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
                 if (options.Length == 1 && m.Groups[1].Value == "shader_feature") continue;
@@ -68,12 +88,22 @@ namespace Fieldwork.WebShaderBridge.Editor
         static string ResolveInclude(string owner, string include)
         {
             if (Path.IsPathRooted(include) || include.IndexOfAny(Path.GetInvalidPathChars()) >= 0) return null;
+            include = include.Replace('\\', '/');
             string path = include.StartsWith("Assets/") || include.StartsWith("Packages/") ? include :
-                Path.Combine(Path.GetDirectoryName(owner), include);
-            string root = Path.GetFullPath(".").TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            string full = Path.GetFullPath(path);
-            if (!full.StartsWith(root, StringComparison.Ordinal)) return null;
-            path = full.Substring(root.Length).Replace('\\', '/');
+                owner.Substring(0, owner.LastIndexOf('/') + 1) + include;
+            // System.IO resolves Packages into Library/PackageCache. Shader includes need the virtual asset path.
+            var parts = new List<string>();
+            foreach (var part in path.Split('/'))
+            {
+                if (part.Length == 0 || part == ".") continue;
+                if (part == "..")
+                {
+                    if (parts.Count == 0) return null;
+                    parts.RemoveAt(parts.Count - 1);
+                }
+                else parts.Add(part);
+            }
+            path = string.Join("/", parts);
             if (!path.StartsWith("Assets/") && !path.StartsWith("Packages/")) return null;
             return File.Exists(Physical(path)) ? path : null;
         }
@@ -87,9 +117,10 @@ namespace Fieldwork.WebShaderBridge.Editor
             }
         }
 
-        internal static IEnumerable<(string feature, string[] keywords)> UnsupportedRequirements(string source)
+        internal static IEnumerable<(string feature, string[] keywords)> UnsupportedRequirements(string source,
+            ISet<string> declared = null, ISet<string> enabled = null, ISet<string> platform = null)
         {
-            foreach (var match in WebPragmas.Directives(Require, source, true))
+            foreach (var match in WebPragmas.Directives(Require, source, false, declared, enabled, platform))
             {
                 var keys = match.Groups[2].Value.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
                 foreach (var feature in match.Groups[1].Value.Split((char[])null, StringSplitOptions.RemoveEmptyEntries))
@@ -97,7 +128,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             }
         }
 
-        public static bool NeedsCustom(string source) => WebPragmas.Directives(Complex, source, true).Any() ||
+        public static bool NeedsCustom(string source, bool includeUnknown = true) => WebPragmas.Directives(Complex, source, includeUnknown).Any() ||
             UnsupportedRequirements(source).Any(rule => rule.keywords.Length == 0);
 
         internal static List<(int start, string text)> Subshaders(string source)
@@ -106,7 +137,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             int start = -1, depth = 0;
             foreach (Match token in Boundaries.Matches(source))
             {
-                char c = token.Value[0];
+                char c = source[token.Index];
                 if (c == '"') continue;
                 if (c == 'S' || c == 's')
                 {
@@ -124,19 +155,46 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (start != -1) result.Clear();
             return result;
         }
-        public static bool SinglePass(string source) =>
-            Regex.Matches(source, @"\bPass\s*\{", RegexOptions.IgnoreCase).Count == 1 &&
-            Regex.Matches(source, @"\bSubShader\s*\{", RegexOptions.IgnoreCase).Count == 1;
-
         internal static bool SingleSurface(string source) => Surface.Matches(source).Count == 1 &&
-            !Regex.IsMatch(source, @"\bPass\s*\{", RegexOptions.IgnoreCase) &&
+            !Passes(source).Any(IsPass) &&
             Regex.Matches(source, @"\bSubShader\s*\{", RegexOptions.IgnoreCase).Count == 1;
 
-        internal static IEnumerable<string[]> Restrictions(string text)
+        static Match[] Passes(string body) => PassDeclaration.Matches(body).Cast<Match>()
+            .Where(m => m.Groups["kind"].Success || m.Groups["linked"].Success).ToArray();
+
+        static bool IsPass(Match m) => string.Equals(m.Groups["kind"].Value, "Pass", StringComparison.OrdinalIgnoreCase);
+
+        internal static string Shared(string body) => string.Join("\n", SharedProgram.Matches(body).Cast<Match>().Select(m => m.Value));
+
+        internal static string[] AuthoredPrograms(string body, string shared, int count, out string[] linked)
         {
-            foreach (var match in WebPragmas.Directives(Directive, text, true))
+            linked = new string[count];
+            var prelude = shared + "\n" + Shared(body) + "\n";
+            var blocks = Program.Matches(body);
+            if (blocks.Count == 1 && SingleSurface(body))
+                return Enumerable.Repeat(prelude + blocks[0].Value, count).ToArray();
+            var passes = Passes(body);
+            var programs = Enumerable.Repeat("", count).ToArray();
+            if (passes.Length != count || passes.Count(IsPass) != blocks.Count) return programs;
+            int index = 0;
+            for (int p = 0; p < count; p++)
+            {
+                if (IsPass(passes[p])) programs[p] = prelude + blocks[index++].Value;
+                else if (passes[p].Groups["linked"].Success) linked[p] = passes[p].Groups["path"].Value;
+            }
+            return programs;
+        }
+
+        internal static bool ExcludesWebRenderer(string text, ISet<string> platform = null) => WebPragmas.Directives(Directive, text, false, platformDefines: platform)
+            .Any(m => m.Groups[2].Value != "target" && Change(m) != m.Value);
+
+        internal static IEnumerable<string[]> Restrictions(string text, ISet<string> declared = null, ISet<string> enabled = null, ISet<string> platform = null)
+        {
+            foreach (var match in WebPragmas.Directives(Directive, text, false, declared, enabled, platform))
             {
                 if (Change(match) == match.Value) continue;
+                // A 4.0 raster pass can still emit ES 3.00 when it has no geometry stage.
+                if (match.Groups[2].Value == "target" && Regex.IsMatch(match.Groups[4].Value, @"^4\.0(?:\s|$)")) continue;
                 yield return match.Groups[2].Value == "target" ?
                     match.Groups[4].Value.Split((char[])null, StringSplitOptions.RemoveEmptyEntries).Skip(1).ToArray() :
                     Array.Empty<string>();
@@ -145,6 +203,33 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         public static bool Restricted(string text) => Restrictions(text).Any(keys => keys.Length == 0);
 
+        static bool MissingLodHeader(string path, string source, Dictionary<string, string> includes)
+        {
+            bool callsHelper = false;
+            var visited = new HashSet<string>(StringComparer.Ordinal);
+            var lod = new HashSet<string>(StringComparer.Ordinal) { "LOD_FADE_CROSSFADE" };
+            var files = new Stack<(string path, string text)>();
+            files.Push((path, source));
+            while (files.Count > 0)
+            {
+                var file = files.Pop();
+                if (!visited.Add(file.path)) continue;
+                if (Regex.IsMatch(file.text, @"\bvoid\s+LODFadeCrossFade\s*\(")) return false;
+                callsHelper |= Regex.IsMatch(file.text, @"\bLODFadeCrossFade\s*\(");
+                foreach (Match include in WebPragmas.Directives(Include, file.text, true, lod, lod))
+                {
+                    if (include.Groups[2].Value == LodHeader) return false;
+                    string dep = ResolveInclude(file.path, include.Groups[2].Value);
+                    if (dep != null && !dep.StartsWith("Packages/com.unity.", StringComparison.Ordinal) && !visited.Contains(dep))
+                    {
+                        if (!includes.TryGetValue(dep, out var contents)) includes[dep] = contents = WithoutComments(File.ReadAllText(Physical(dep)));
+                        files.Push((dep, contents));
+                    }
+                }
+            }
+            return callsHelper;
+        }
+
         static string Change(Match m)
         {
             string op = m.Groups[2].Value;
@@ -152,7 +237,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             string prefix = m.Groups[1].Value + op + m.Groups[3].Value;
             if (op == "only_renderers" && !args.Contains("gles3")) return prefix + string.Join(" ", args) + " gles3";
             if (op == "exclude_renderers" && args.Remove("gles3")) return args.Count == 0 ? "" : prefix + string.Join(" ", args);
-            if (op == "target" && args.Count > 0 && new[] { "4.0", "4.5", "4.6", "5.0", "5.1", "6.0" }.Contains(args[0]) &&
+            if (op == "target" && args.Count > 0 && new[] { "4.0", "gl4.1", "4.5", "4.6", "5.0", "5.1", "6.0" }.Contains(args[0]) &&
                 args.Skip(1).All(k => Regex.IsMatch(k, @"^[A-Za-z_]\w*$")))
             {
                 args[0] = "3.5";
@@ -161,21 +246,35 @@ namespace Fieldwork.WebShaderBridge.Editor
             return m.Value;
         }
 
-        public static string Candidate(Shader sourceShader, out string edits, bool urp = false)
+        public static string Candidate(Shader sourceShader, out string edits, bool urp = false, string[] optionalTextures = null,
+            Shader layout = null, string layoutTag = null)
         {
             string source = Read(sourceShader);
             edits = "";
             string masked = WithoutComments(source);
             if (!ShaderName.IsMatch(masked)) return null;
             var regions = Subshaders(masked);
-            var data = ShaderUtil.GetShaderData(sourceShader);
-            if (regions.Count == 0 || regions.Count > data.SerializedSubshaderCount ||
-                NeedsCustom(masked.Substring(0, regions[0].start))) return null;
+            var data = ShaderUtil.GetShaderData(layout ? layout : sourceShader);
+            if (regions.Count == 0 || layoutTag == null && regions.Count > data.SerializedSubshaderCount ||
+                NeedsCustom(masked.Substring(0, regions[0].start), false)) return null;
             var changes = new List<string>();
             var replacements = new List<(int offset, int length, string value)>();
+            string assetPath = AssetDatabase.GetAssetPath(sourceShader);
+            bool checkLod = urp && sourceShader.keywordSpace.FindKeyword("LOD_FADE_CROSSFADE").isValid && File.Exists(Physical(LodHeader));
+            var includes = new Dictionary<string, string>(StringComparer.Ordinal);
+            void AddLodHeader(int start, Match block, string label)
+            {
+                var marker = Regex.Match(block.Value, @"^[ \t]*(HLSLPROGRAM|HLSLINCLUDE)\b");
+                if (!marker.Success) return;
+                string newline = source.Contains("\r\n") ? "\r\n" : "\n";
+                string guard = string.Join(newline, "", "#if defined(LOD_FADE_CROSSFADE)", "#include \"" + UrpLibrary + "Core.hlsl\"",
+                    "#include \"" + LodHeader + "\"", "#endif");
+                replacements.Add((start + block.Index + marker.Length, 0, guard));
+                changes.Add(label + "\n+ Include URP's LODCrossFade.hlsl for LOD_FADE_CROSSFADE.");
+            }
             void EditBlock(int start, Match block, string label)
             {
-                foreach (Match match in WebPragmas.Directives(Directive, block.Value, false))
+                foreach (Match match in WebPragmas.Directives(Directive, block.Value, true))
                 {
                     string after = Change(match);
                     if (after == match.Value) continue;
@@ -186,26 +285,50 @@ namespace Fieldwork.WebShaderBridge.Editor
                     changes.Add(label + "\n- " + match.Value.Trim() + "\n+ " + after.Trim());
                 }
             }
+            var available = new List<(int source, int native, bool web)>();
+            string outerShared = Shared(masked.Substring(0, regions[0].start));
             for (int i = 0; i < regions.Count; i++)
             {
+                string body = regions[i].text;
+                int index = i;
+                if (layoutTag != null)
+                {
+                    index = -1;
+                    for (int s = 0; s < data.SerializedSubshaderCount; s++)
+                        if (data.GetSerializedSubshader(s).FindTagValue(new ShaderTagId(layoutTag)).name == i.ToString()) { index = s; break; }
+                    if (index < 0) continue;
+                }
+                var sub = data.GetSerializedSubshader(index);
+                string pipeline = sub.FindTagValue(new ShaderTagId("RenderPipeline")).name;
+                if (!string.IsNullOrEmpty(pipeline) && (!urp || !string.Equals(pipeline, "UniversalPipeline", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(pipeline, "UniversalRenderPipeline", StringComparison.OrdinalIgnoreCase))) continue;
+                var sharedSource = outerShared + "\n" + Shared(body);
+                bool web = body.IndexOf("_renderers", StringComparison.Ordinal) < 0 && outerShared.IndexOf("_renderers", StringComparison.Ordinal) < 0 ||
+                    !ExcludesWebRenderer(sharedSource) && Program.Matches(body).Cast<Match>().All(b => !ExcludesWebRenderer(b.Value));
+                available.Add((i, index, web));
+            }
+            bool hasWeb = available.Any(entry => entry.web);
+            foreach (var entry in available)
+            {
+                if (hasWeb && !entry.web) continue;
+                int i = entry.source;
                 var (start, body) = regions[i];
-                var sub = data.GetSerializedSubshader(i);
+                var sub = data.GetSerializedSubshader(entry.native);
                 string pipeline = sub.FindTagValue(new ShaderTagId("RenderPipeline")).name;
                 var tag = string.Equals(pipeline, "UniversalRenderPipeline", StringComparison.OrdinalIgnoreCase) ?
                     LegacyPipeline.Match(body) : Match.Empty;
                 if (!string.IsNullOrEmpty(pipeline) && (!urp ||
                     !string.Equals(pipeline, "UniversalPipeline", StringComparison.OrdinalIgnoreCase) && !tag.Success)) continue;
-                if (NeedsCustom(body)) continue;
                 var blocks = Program.Matches(body);
                 bool surface = SingleSurface(body) && blocks.Count == 1;
                 if (surface && urp) continue;
-                var declarations = PassDeclaration.Matches(body).Cast<Match>()
-                    .Where(m => m.Groups["kind"].Success || m.Groups["linked"].Success).ToArray();
-                bool IsPass(Match m) => string.Equals(m.Groups["kind"].Value, "Pass", StringComparison.OrdinalIgnoreCase);
+                var declarations = Passes(body);
+                string sharedSource = outerShared + "\n" + Shared(body);
+                if (NeedsCustom(sharedSource, false) || (surface && NeedsCustom(sharedSource + "\n" + blocks[0].Value, false))) continue;
                 if (!surface)
                 {
                     if (declarations.Length != sub.PassCount || declarations.Count(IsPass) != blocks.Count) continue;
-                    bool layout = true;
+                    bool matches = true;
                     for (int p = 0; p < declarations.Length; p++)
                     {
                         var declaration = declarations[p];
@@ -213,11 +336,11 @@ namespace Fieldwork.WebShaderBridge.Editor
                         if (declaration.Groups["linked"].Success)
                         {
                             string linked = declaration.Groups["path"].Value.Split('/').Last();
-                            layout &= string.Equals(linked, sub.GetPass(p).Name, StringComparison.OrdinalIgnoreCase);
+                            matches &= string.Equals(linked, sub.GetPass(p).Name, StringComparison.OrdinalIgnoreCase);
                         }
-                        else layout &= !urp && sub.GetPass(p).IsGrabPass;
+                        else matches &= !urp && sub.GetPass(p).IsGrabPass;
                     }
-                    if (!layout) continue;
+                    if (!matches) continue;
                 }
                 string label = "Subshader " + i + " / ";
                 if (tag.Success && urp)
@@ -228,6 +351,14 @@ namespace Fieldwork.WebShaderBridge.Editor
                 }
                 bool shared = true;
                 int program = 0;
+                var sharedBlocks = SharedProgram.Matches(body);
+                bool sharedLod = checkLod && MissingLodHeader(assetPath, sharedSource, includes);
+                if (sharedLod)
+                {
+                    var outer = SharedProgram.Match(masked.Substring(0, regions[0].start));
+                    if (outer.Success) AddLodHeader(0, outer, "Shared program");
+                    else if (sharedBlocks.Count > 0) AddLodHeader(start, sharedBlocks[0], label + "shared program");
+                }
                 if (surface) EditBlock(start, blocks[0], label + "surface program");
                 for (int p = 0; !surface && p < declarations.Length; p++)
                 {
@@ -235,6 +366,9 @@ namespace Fieldwork.WebShaderBridge.Editor
                     var block = blocks[program++];
                     var pass = sub.GetPass(p);
                     if (WebCompiler.SkipPass(pass.FindTagValue(new ShaderTagId("LightMode")).name)) { shared = false; continue; }
+                    if (NeedsCustom(sharedSource + "\n" + block.Value, false)) { shared = false; continue; }
+                    if (checkLod && !sharedLod && MissingLodHeader(assetPath, sharedSource + "\n" + block.Value, includes))
+                        AddLodHeader(start, block, label + "pass " + p + " " + pass.Name);
                     EditBlock(start, block, label + "pass " + p + " " + pass.Name);
                 }
                 if (shared)
@@ -245,22 +379,221 @@ namespace Fieldwork.WebShaderBridge.Editor
                 }
                 if (changes.Count > 0) break;
             }
+            foreach (string texture in optionalTextures ?? Array.Empty<string>())
+            {
+                if (sourceShader.FindPropertyIndex(texture) >= 0)
+                    throw new InvalidOperationException(texture + " is a material property. Assign a compatible texture or map a Web fallback.");
+                if (IntegerSamplers.HasUnclusteredLighting(sourceShader, texture, masked))
+                {
+                    foreach (Match block in Program.Matches(masked).Cast<Match>().Concat(SharedProgram.Matches(masked).Cast<Match>()))
+                    {
+                        int newline = block.Value.IndexOf('\n');
+                        if (newline >= 0) replacements.Add((block.Index + newline + 1, 0,
+                            "#ifndef VRCLV_DISABLE_CLUSTERING\n#define VRCLV_DISABLE_CLUSTERING 1\n#endif\n"));
+                    }
+                    changes.Add("Select the VRC Light Volumes unclustered light loop with " + IntegerSamplers.Unclustered + ".");
+                    continue;
+                }
+                string type = IntegerSamplers.LoadType(masked, texture);
+                if (type == null) throw new InvalidOperationException("Review the zero-read rule for " + texture +
+                    ". The shader must declare a 2D integer texture and read it with Load in the .shader file.");
+                var read = IntegerSamplers.Load(texture);
+                string function = "FieldworkEmpty" + texture;
+                if (masked.Contains(function)) throw new InvalidOperationException("Shader identifier already exists: " + function);
+                foreach (Match block in Program.Matches(masked).Cast<Match>().Concat(SharedProgram.Matches(masked).Cast<Match>()))
+                {
+                    var calls = read.Matches(block.Value);
+                    if (calls.Count == 0) continue;
+                    var marker = Regex.Match(block.Value, @"^[ \t]*(?:CG|HLSL)(?:PROGRAM|INCLUDE)\b");
+                    string newline = source.Contains("\r\n") ? "\r\n" : "\n";
+                    string helper = string.Join(newline, "", "#ifndef " + function + "_DEFINED", "#define " + function + "_DEFINED",
+                        type + " " + function + "(int3 position) { return (" + type + ")0; }",
+                        type + " " + function + "(int3 position, int2 offset) { return (" + type + ")0; }", "#endif");
+                    replacements.Add((block.Index + marker.Length, 0, helper));
+                    foreach (Match call in calls) replacements.Add((block.Index + call.Index, call.Length, function));
+                }
+                changes.Add("Optional Web texture " + texture + ": replace " + type + " Load calls with zero.");
+            }
             if (changes.Count == 0) return null;
-            string assetPath = AssetDatabase.GetAssetPath(sourceShader);
             var name = ShaderName.Match(masked).Groups[2];
             replacements.Add((name.Index, name.Length, "Hidden/Fieldwork/Web/" + AssetDatabase.AssetPathToGUID(assetPath)));
-            string code = source;
-            foreach (var edit in replacements.OrderByDescending(e => e.offset))
-                code = code.Remove(edit.offset, edit.length).Insert(edit.offset, edit.value);
-            foreach (Match match in Include.Matches(WithoutComments(code)).Cast<Match>().Reverse())
+            string code = Replace(source, replacements);
+            edits = string.Join("\n", changes);
+            return RelocateIncludes(code, assetPath);
+        }
+
+        static string Replace(string text, List<(int offset, int length, string value)> edits)
+        {
+            if (edits.Count == 0) return text;
+            var result = new StringBuilder(text.Length);
+            int start = 0;
+            foreach (var edit in edits.OrderBy(e => e.offset).ThenBy(e => e.length))
+            {
+                result.Append(text, start, edit.offset - start).Append(edit.value);
+                start = edit.offset + edit.length;
+            }
+            return result.Append(text, start, text.Length - start).ToString();
+        }
+
+        static string RelocateIncludes(string code, string assetPath)
+        {
+            if (string.IsNullOrEmpty(assetPath)) return code;
+            var edits = new List<(int, int, string)>();
+            var paths = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (Match match in Include.Matches(WithoutComments(code)))
             {
                 var value = match.Groups[2];
-                string path = ResolveInclude(assetPath, value.Value);
-                if (path != null && path != value.Value)
-                    code = code.Remove(value.Index, value.Length).Insert(value.Index, path);
+                if (!paths.TryGetValue(value.Value, out var path)) paths[value.Value] = path = ResolveInclude(assetPath, value.Value);
+                if (path != null && path != value.Value) edits.Add((value.Index, value.Length, path));
             }
-            edits = string.Join("\n", changes);
-            return code;
+            return Replace(code, edits);
+        }
+
+        internal static string DeclaredFallback(string masked)
+        {
+            var match = FallbackName.Match(masked);
+            return match.Success ? match.Groups[1].Value : null;
+        }
+
+        internal static string EditorProbe(string code, string assetPath, string editorRenderer,
+            string masked, List<(int start, string text)> regions, Func<string, string> linkedLayout, out string layoutTag)
+        {
+            layoutTag = null;
+            bool renderers = masked.IndexOf("_renderers", StringComparison.Ordinal) >= 0;
+            bool links = masked.IndexOf("UsePass", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (editorRenderer == null || !renderers && !links) return null;
+            var edits = new List<(int, int, string)>();
+            if (links)
+                foreach (var pass in Passes(masked))
+                {
+                    var path = pass.Groups["path"];
+                    int split = path.Value.LastIndexOf('/');
+                    if (split <= 0) continue;
+                    string alias = linkedLayout(path.Value.Substring(0, split));
+                    if (alias != null) edits.Add((path.Index, split, alias));
+                }
+            foreach (Match directive in Directive.Matches(WebPragmas.JoinContinuations(masked)))
+            {
+                string op = directive.Groups[2].Value;
+                var group = directive.Groups[4];
+                var names = group.Value.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                if (op == "only_renderers" && !names.Contains(editorRenderer))
+                    edits.Add((group.Index + group.Value.TrimEnd().Length, 0, " " + editorRenderer));
+                if (op == "exclude_renderers" && names.Contains(editorRenderer))
+                {
+                    var others = names.Where(n => n != editorRenderer).ToArray();
+                    if (others.Length == 0) edits.Add((directive.Index, directive.Length, ""));
+                    else edits.Add((group.Index, group.Value.TrimEnd().Length, string.Join(" ", others)));
+                }
+            }
+            if (edits.Count == 0 && (!renderers || regions.Count < 2)) return null;
+            var name = ShaderName.Match(masked).Groups[2];
+            if (name.Length == 0) return null;
+            layoutTag = "FieldworkPreviewSubshader";
+            while (masked.IndexOf(layoutTag, StringComparison.Ordinal) >= 0) layoutTag += "_";
+            for (int i = 0; i < regions.Count; i++)
+            {
+                var (start, body) = regions[i];
+                int depth = 0;
+                int at = body.IndexOf('{') + 1;
+                string tag = " \"" + layoutTag + "\"=\"" + i + "\" ";
+                string insertion = " Tags {" + tag + "} ";
+                foreach (Match token in TagsAndBraces.Matches(body))
+                {
+                    char ch = body[token.Index];
+                    if (ch == 'T' || ch == 't')
+                    {
+                        if (depth == 1) { at = token.Index + token.Length; insertion = tag; break; }
+                        depth++;
+                    }
+                    else if (ch == '{') depth++;
+                    else if (ch == '}') depth--;
+                }
+                edits.Add((start + at, 0, insertion));
+            }
+            if (regions.Count > 1 && renderers)
+            {
+                string shared = Shared(masked.Substring(0, regions[0].start));
+                var choices = regions.Select(region =>
+                {
+                    var text = region.text;
+                    var blocks = Program.Matches(text);
+                    string common = shared + "\n" + Shared(text);
+                    bool excluded = blocks.Count > 0 && !Passes(text).Any(p => p.Groups["linked"].Success) &&
+                        (ExcludesWebRenderer(common) || blocks.Cast<Match>().All(p => ExcludesWebRenderer(p.Value)));
+                    return (region, pipeline: PipelineValue.Match(text).Groups[1].Value, excluded);
+                }).ToArray();
+                foreach (var choice in choices)
+                {
+                    if (!choice.excluded || !choices.Any(c => !c.excluded && c.pipeline == choice.pipeline)) continue;
+                    var (start, text) = choice.region;
+                    edits.RemoveAll(e => e.Item1 >= start && e.Item1 < start + text.Length);
+                    edits.Add((start, text.Length, ""));
+                }
+            }
+            edits.Add((name.Index, name.Length, "Hidden/Fieldwork/Probe/" + Guid.NewGuid().ToString("N")));
+            return RelocateIncludes(Replace(code, edits), assetPath);
+        }
+
+        internal static string ForWebRenderer(string code)
+        {
+            if (code == null) return null;
+            string masked = WithoutComments(code);
+            var edits = new List<(int, int, string)>();
+            foreach (var directive in WebPragmas.Directives(Directive, masked, true))
+            {
+                if (directive.Groups[2].Value != "only_renderers") continue;
+                var list = directive.Groups[4];
+                if (!list.Value.Split((char[])null, StringSplitOptions.RemoveEmptyEntries).Contains("gles3")) return null;
+                edits.Add((list.Index, list.Value.TrimEnd().Length, "gles3"));
+            }
+            foreach (Match block in Program.Matches(masked))
+            {
+                int marker = block.Value.IndexOf('\n');
+                if (marker < 0) return null;
+                edits.Add((block.Index + marker + 1, 0, "#pragma only_renderers gles3\n"));
+            }
+            return edits.Count == 0 ? null : Replace(code, edits);
+        }
+
+        internal static Shader SaveWebCopy(UnityEngine.Object asset, int? pass, Audit reviewed, string path)
+        {
+            var current = Audit.PreviewAsset(asset, pass);
+            if (string.IsNullOrEmpty(reviewed?.selectedCode) || current.selectedCode != reviewed.selectedCode ||
+                current.selectedFingerprint != reviewed.selectedFingerprint)
+                throw new InvalidOperationException("The preview changed. Preview the asset again before saving.");
+            if (!path.StartsWith("Assets/", StringComparison.Ordinal) || !path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase) ||
+                path.Split('/').Any(p => p == "." || p == ".." || p.Any(char.IsControl) || p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || p.Contains("\\") || p.Contains("\"")) ||
+                !AssetDatabase.IsValidFolder(Path.GetDirectoryName(path).Replace('\\', '/')))
+                throw new ArgumentException("Choose a new .shader file in an Assets folder.");
+            if (File.Exists(path + ".meta")) throw new IOException("Choose a new shader filename: " + path);
+            var name = ShaderName.Match(WithoutComments(reviewed.selectedCode)).Groups[2];
+            string shaderName = "Web/" + Path.ChangeExtension(path.Substring("Assets/".Length), null).Replace('\\', '/');
+            string code = reviewed.selectedCode.Remove(name.Index, name.Length).Insert(name.Index, shaderName);
+            var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+            try
+            {
+                using (file)
+                using (var writer = new StreamWriter(file)) writer.Write(code);
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+                var shader = AssetDatabase.LoadAssetAtPath<Shader>(path);
+                var environment = Inventory.Environment(out var pipelines);
+                var keys = asset is Material material ? Audit.DeclaredKeywords(material) : Array.Empty<string>();
+                using var compiler = new WebCompiler(environment.urp, pipelines);
+                foreach (string[] variant in Audit.MaterialVariants(shader, keys, asset is Material m && m.enableInstancing))
+                {
+                    var selected = new HashSet<string>();
+                    string issue = compiler.Check(shader, variant, pass, selectedFallbacks: selected);
+                    if (issue != null) throw new InvalidOperationException(issue);
+                    if (selected.Count != 0) throw new InvalidOperationException("The saved copy still selects " + string.Join(", ", selected) + ".");
+                }
+                return shader;
+            }
+            catch
+            {
+                if (!AssetDatabase.DeleteAsset(path) && File.Exists(path)) File.Delete(path);
+                throw;
+            }
         }
     }
 }

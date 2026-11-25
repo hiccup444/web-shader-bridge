@@ -45,6 +45,8 @@ namespace Fieldwork.WebShaderBridge.Editor
         public AssetKey shader;
         public bool convert;
         public bool urp;
+        public bool webOnly;
+        public string[] optionalTextures;
         public string inputHash;
         public List<PropertyMap> properties;
         public List<KeywordMap> keywords;
