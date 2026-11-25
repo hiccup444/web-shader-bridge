@@ -14,6 +14,36 @@ Three independent WebGL 2 players built without the bridge drew red for the prim
 
 The audit reports compiled fragment sampler declarations that exceed the 16 texture units guaranteed by WebGL 2. A driver can support more. Sampler arrays count each element. The warning gives the shader, pass and variant. For a material that exceeds the target GPU's limit, choose a lighter shader as its Web fallback, then map the color, texture and feature properties it needs.
 
+If a shader already has a declared fallback, single-asset Preview can show a proposed edit that restores its primary pass. That preview reports texture use for the proposed pass. To check the original path's budget, preview the named fallback directly with the same material keywords.
+
 ## Release scope
 
 The release baseline is Unity 6000.0.65f1 with Built-in or URP 17.0.4 on Windows x64. The [0.2.1 verification](../0.2.1/Verification.md) records the earlier artifact's 1,060 corpus decisions, its Unity 6000.3.17f1 / URP 17.3.0 checks, and the pinned Poiyomi, Mochie, UniVRM, lilToon and TextMesh Pro comparisons. It also documents the upstream NiloCat Windows LOD include issue and the limits of full lilToon on a 32-texture device.
+
+## Recorded release checks
+
+The tarball contains 122 files. Each file matched its Git blob at commit `c023a9fbbae420c749fde59d7b81f5dafb069dca`. Unity Package Manager resolved that private Git commit in a fresh 6000.0.65f1 project and imported Color Cards.
+
+The combined fixture also built its own independent WebGL player and checked all 39 conditions in a single project. A second 39-case audit passed in batch mode with `-nographics`.
+
+| Project | Observed results |
+| --- | --- |
+| Fresh Built-in sample | tarball installed, Color Cards imported and plan approved, 59 Edit Mode tests passed, missing fallback rejected, compiler failure rejected, build interrupted and recovered, WebGL player built, repeat WebGL build passed, Windows player built, Windows player confirmed original shaders, Chrome passed, card pixels matched, Firefox passed |
+| Fresh URP 17.0.4 sample | tarball installed, Color Cards imported and plan approved, 61 Edit Mode tests passed, missing fallback rejected |
+| Built-in shader gallery | corpus matched |
+| URP 17.0.4 shader gallery | corpus matched |
+| Unity 6000.3.17f1 / URP 17.3.0 | 61 Edit Mode tests passed, material plans verified |
+| Built-in community materials | community matrix matched, material plans verified |
+| URP community materials | community matrix matched, material plans verified, WebGL player built |
+
+The compiler fixtures matched 284 recorded case expectations. The evidence archive contains the individual shader and variant decisions.
+
+Deliberately changing the Triplanar fixture made corpus return a failure.
+
+HDRP 17.0.4 produced the expected unsupported-pipeline diagnostic.
+
+Built-in upgraded from 0.2.1 with the existing approved plan. After an intentional build failure, two consecutive Web builds succeeded in the same Editor process with zero errors. All 26 sample source files kept their hashes.
+
+An independent Sol 6.2 review tested upstream lilToon. Preview reported 42 and 50 compiled fragment texture units on full opaque passes and 46 and 54 on cutout. The Lite materials passed the texture check. The review verified explicit color and main texture mappings for opaque, cutout and tessellation materials.
+
+[Download the verification evidence](Verification.zip).
