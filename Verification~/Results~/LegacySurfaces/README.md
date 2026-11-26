@@ -19,11 +19,15 @@ Unity 6000.0.65f1 with URP 17.0.4 passed 117/117 package Edit Mode tests. Chrome
 
 In the surface player the opaque control differed at 3188 pixels and changing the cutoff changed 809 pixels. The Web copy kept queues 3000 and 2468 and the corresponding depth-write states. In the particle player changing opacity or emission changed 4204 pixels. The two particle queues were 3000 and 3109.
 
-284 of 1,060 compiler cases completed on this exact candidate. The archive contains each completed table and identifies the suites still pending.
+A fresh Unity 6000.0.65f1 project installed the documented development Git URL at commit `d5da1fee0bd237bdefb1fcdedd848afc280a72dc` and imported Color Cards. All 99 package files at that commit matched the tarball.
+
+The Unity project window opened through the Tools menu and listed both older rules. Preview kept the saved rule and plan bytes intact. The same handler as the upgrade button applied the safe fade mapping, while the cutout's conflicting keyword stayed in manual review.
+
+716 of 1,060 compiler cases completed on this exact candidate. The archive contains each completed table and identifies the suites still pending.
 
 ## Scope
 
-The [tagged preview.4 release](../../../Releases~/0.3.0-preview.4/Verification.md) ran the complete build matrix. The [earlier VertexLit-only candidate](../VertexLit/README.md) also ran in Unity 6000.3.17f1 with URP 17.3.0. Those runs used different tarballs. The final combined checks above cover the listed Unity 6.0 workflows.
+The [tagged preview.4 release](../../../Releases~/0.3.0-preview.4/Verification.md) ran the complete build matrix. The [earlier VertexLit-only candidate](../VertexLit/README.md) also ran in Unity 6000.3.17f1 with URP 17.3.0. Those runs used different tarballs. The final combined checks above list the workflows exercised on this tarball.
 
 The particle reference compares RGB in URP. Effects that depend on output alpha, Mobile fog or original per-vertex lighting still need a scene test. Legacy Transparent/Specular needs a separately reviewed fallback.
 
