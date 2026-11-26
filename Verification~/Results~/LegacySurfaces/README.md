@@ -23,7 +23,9 @@ A fresh Unity 6000.0.65f1 project installed the documented development Git URL a
 
 The Unity project window opened through the Tools menu and listed both older rules. Preview kept the saved rule and plan bytes intact. The same handler as the upgrade button applied the safe fade mapping, while the cutout's conflicting keyword stayed in manual review.
 
-716 of 1,060 compiler cases completed on this exact candidate. The archive contains each completed table and identifies the suites still pending.
+A fresh project also ran the 15 original stock shaders and a URP control before installing the candidate. The five working originals and the control kept their RGB readback checksums. The audit flagged the ten shaders that drew nothing. That project then built and ran the reviewed fade and cutout replacements in both browsers and checked the original Windows materials.
+
+All 1,060 Built-in and URP compiler results matched their expected decisions across the six original corpus, keyword and community tables. The archive contains the six raw TSVs and one combined row-by-row table.
 
 ## Scope
 
