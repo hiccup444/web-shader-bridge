@@ -17,6 +17,11 @@ class ParticleResultsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_results(self.lines, "PASS")
 
+    def test_counts_cannot_exceed_the_render_target(self):
+        self.lines[0] = self.lines[0].replace("visible=256", "visible=12545")
+        with self.assertRaises(ValueError):
+            check_results(self.lines, "PASS")
+
     def test_control_checks_pixel_difference(self):
         index = next(i for i, line in enumerate(self.lines) if line.startswith("PARTICLE_CONTROL emission "))
         self.lines[index] = self.lines[index].replace("changed=256", "changed=0")
