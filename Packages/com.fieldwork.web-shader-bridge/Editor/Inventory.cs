@@ -18,7 +18,9 @@ namespace Fieldwork.WebShaderBridge.Editor
         internal readonly List<string> warnings = new List<string>();
         internal readonly List<string> errors = new List<string>();
         internal readonly HashSet<string> used = new HashSet<string>(StringComparer.Ordinal);
+        internal readonly Dictionary<Material, HashSet<GraphCamera>> graphCameras = new Dictionary<Material, HashSet<GraphCamera>>();
         internal readonly HashSet<Material> normalDraws = new HashSet<Material>();
+        internal readonly HashSet<Material> particles = new HashSet<Material>();
         internal readonly Dictionary<Material, HashSet<int>> featurePasses = new Dictionary<Material, HashSet<int>>();
         internal readonly Dictionary<Shader, HashSet<int>> shaderPasses = new Dictionary<Shader, HashSet<int>>();
         internal readonly HashSet<Shader> featureShaders = new HashSet<Shader>();
@@ -28,7 +30,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         readonly HashSet<string> referencedPrefabs = new HashSet<string>(StringComparer.Ordinal);
         readonly HashSet<ScriptableObject> prefabOwners = new HashSet<ScriptableObject>();
         readonly HashSet<string> wholeAssets = new HashSet<string>(StringComparer.Ordinal);
-        internal bool urp;
+        internal bool urp, skinned;
 
         void Record(string path, string owner, bool inBuild)
         {
@@ -182,12 +184,16 @@ namespace Fieldwork.WebShaderBridge.Editor
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             if (!prefab) return;
             foreach (var component in prefab.GetComponentsInChildren<MonoBehaviour>(true)) CollectPrefabReferences(component);
-            foreach (var renderer in prefab.GetComponentsInChildren<Renderer>(true))
+            var renderers = prefab.GetComponentsInChildren<Renderer>(true);
+            skinned |= renderers.Any(r => r is SkinnedMeshRenderer);
+            foreach (var renderer in renderers)
                 foreach (var material in renderer.sharedMaterials)
                     if (material)
                     {
                         normalDraws.Add(material);
+                        if (renderer.GetType().Name == "ParticleSystemRenderer") particles.Add(material);
                         if (cameraRenderers.TryGetValue(material, out var cameras)) cameras.Add(-1);
+                        if (graphCameras.TryGetValue(material, out var inputs)) inputs.Add(GraphCamera.Default);
                     }
         }
 
@@ -202,26 +208,37 @@ namespace Fieldwork.WebShaderBridge.Editor
                 var roots = scene.GetRootGameObjects();
                 foreach (var root in roots)
                     foreach (var component in root.GetComponentsInChildren<MonoBehaviour>(true)) CollectPrefabReferences(component);
-                var cameras = new List<(int mask, int renderer)>();
+                var cameras = new List<(int mask, int renderer, GraphCamera input)>();
                 foreach (var cam in roots.SelectMany(r => r.GetComponentsInChildren<Camera>(false)).Where(c => c.enabled))
                 {
                     var additional = cam.GetComponent("UniversalAdditionalCameraData");
                     int index = -1;
+                    var hierarchy = new Stack<int>();
+                    for (var t = cam.transform; t; t = t.parent) hierarchy.Push(t.GetSiblingIndex());
+                    var input = new GraphCamera { name = path + " / " + cam.name, id = AssetDatabase.AssetPathToGUID(path) + "/" + string.Join("/", hierarchy), color = 2, depth = 2 };
                     if (additional)
                     {
                         using var data = new SerializedObject(additional);
                         index = data.FindProperty("m_RendererIndex")?.intValue ?? -1;
+                        input.color = data.FindProperty("m_RequiresOpaqueTextureOption")?.intValue ?? 2;
+                        input.depth = data.FindProperty("m_RequiresDepthTextureOption")?.intValue ?? 2;
+                        input.overlay = data.FindProperty("m_CameraType")?.intValue == 1;
                     }
-                    cameras.Add((cam.cullingMask, index));
+                    input.renderer = index;
+                    cameras.Add((cam.cullingMask, index, input));
                 }
                 foreach (var renderer in roots.SelectMany(r => r.GetComponentsInChildren<Renderer>(true)))
                 {
+                    skinned |= renderer is SkinnedMeshRenderer;
                     int layer = 1 << renderer.gameObject.layer;
                     var indices = cameras.Where(c => (c.mask & layer) != 0).Select(c => c.renderer).Distinct().ToArray();
                     foreach (var material in renderer.sharedMaterials.Where(m => m))
                     {
                         normalDraws.Add(material);
+                        if (renderer.GetType().Name == "ParticleSystemRenderer") particles.Add(material);
                         if (indices.Length == 0) continue;
+                        if (!graphCameras.TryGetValue(material, out var inputs)) graphCameras[material] = inputs = new HashSet<GraphCamera>();
+                        inputs.UnionWith(cameras.Where(c => (c.mask & layer) != 0).Select(c => c.input));
                         if (!cameraRenderers.TryGetValue(material, out var set)) cameraRenderers[material] = set = new HashSet<int>();
                         set.UnionWith(indices);
                     }
@@ -257,7 +274,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             return scenes.Where(x => x.enabled).Select(x => x.path).ToArray();
         }
 
-        static Object ProfileOverride(string name)
+        internal static Object ProfileOverride(string name)
         {
             var profile = BuildProfile.GetActiveBuildProfile();
             if (!profile || EditorUserBuildSettings.activeBuildTarget != BuildTarget.WebGL) return null;
@@ -265,7 +282,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 .FirstOrDefault(asset => asset && asset.GetType().Name == name);
         }
 
-        internal static RenderPipelineAsset[] WebPipelines()
+        internal static int[] WebLevels()
         {
             var levels = QualitySettings.GetActiveQualityLevelsForPlatform("WebGL");
             var custom = ProfileOverride("BuildProfileQualitySettings");
@@ -277,7 +294,12 @@ namespace Fieldwork.WebShaderBridge.Editor
                     levels = Enumerable.Range(0, selected.arraySize).Select(i =>
                         Array.IndexOf(QualitySettings.names, selected.GetArrayElementAtIndex(i).stringValue)).Where(q => q >= 0).ToArray();
             }
-            var pipelines = levels
+            return levels;
+        }
+
+        internal static RenderPipelineAsset[] WebPipelines()
+        {
+            var pipelines = WebLevels()
                 .Select(q => QualitySettings.GetRenderPipelineAssetAt(q) ?? GraphicsSettings.defaultRenderPipeline)
                 .Distinct().ToArray();
             return pipelines.Length > 0 ? pipelines : new[] {GraphicsSettings.defaultRenderPipeline};
@@ -291,7 +313,8 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (pipelines.Length != 1 || (pipelines[0] != "Built-in" &&
                 pipelines[0] != "UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset"))
                 result.errors.Add("Web quality levels use " + string.Join(", ", pipelines) +
-                    ". Select Built-in or URP in Graphics and every enabled Web quality level, then migrate affected materials.");
+                    ". Select Built-in or URP in Graphics and every enabled Web quality level, then migrate affected materials." + (pipelines.Any(p => p.Contains("HDRenderPipeline")) ?
+                    " HDRP to URP migration: " + UrpSettings.MigrationGuide : ""));
             result.urp = pipelines[0].EndsWith(".UniversalRenderPipelineAsset");
             if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.WebGL, BuildTarget.WebGL))
                 result.errors.Add("Install Web Build Support for this editor in Unity Hub.");
@@ -380,10 +403,13 @@ namespace Fieldwork.WebShaderBridge.Editor
                         foreach (string owner in owners) result.Record(path, owner + " (" + root.Key + ")", true);
                 }
             }
-            if (multipleRenderers || result.featurePasses.Count > 0)
+            if (multipleRenderers || result.featurePasses.Count > 0 || result.urp)
             {
                 foreach (string scene in result.used.Where(p => p.EndsWith(".unity", StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (interactive && EditorUtility.DisplayCancelableProgressBar("Web Shader Bridge", "Checking cameras in " + scene, 0f)) throw new OperationCanceledException();
                     result.CollectSceneCameras(scene);
+                }
                 var scanned = new HashSet<string>(StringComparer.Ordinal);
                 while (result.referencedPrefabs.Count > 0)
                 {
@@ -397,7 +423,11 @@ namespace Fieldwork.WebShaderBridge.Editor
                     if (result.featurePasses.ContainsKey(draw.Key)) continue;
                     string path = AssetDatabase.GetAssetPath(draw.Key);
                     if (result.paths.TryGetValue(path, out var owners) && owners.Any(owner =>
-                        roots.TryGetValue(owner, out bool included) && included && !buildScenes.Contains(owner))) draw.Value.Add(-1);
+                        roots.TryGetValue(owner, out bool included) && included && !buildScenes.Contains(owner)))
+                    {
+                        draw.Value.Add(-1);
+                        if (result.graphCameras.TryGetValue(draw.Key, out var inputs)) inputs.Add(GraphCamera.Default);
+                    }
                 }
             }
             foreach (string path in result.used.ToArray())

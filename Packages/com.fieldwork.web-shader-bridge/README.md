@@ -1,9 +1,11 @@
 # Web Shader Bridge
 
-Audit material shaders for WebGL 2 in Unity 6 using Built-in or URP.
+Prepare Built-in and URP materials for a WebGL 2 player in Unity 6.
 
 1. Switch to **Web** in **File > Build Profiles**.
-2. Right-click a material in the Project window and choose **Web Shader Bridge > Preview for WebGL 2** to try it with its current keywords.
-3. To build the project, open **Tools > Web Shader Bridge**, scan the build scenes, preview the changes and apply the mappings you want to use. Build from the Web profile as usual.
+2. Open **Tools > Web Shader Bridge** and click **Prepare for Web**.
+3. Review the materials that need a replacement and any missing camera textures. When the window says **Ready to build**, build from the Web profile.
 
-Import **Color Cards** from the package's **Samples** tab for a working example. See the [project guide](https://github.com/hiccup444/web-shader-bridge/blob/v0.2.4/README.md) and [compatibility notes](Documentation~/Compatibility.md).
+Right-click a material or Shader Graph and choose **Web Shader Bridge > Preview for WebGL 2** to check one asset. Import **Color Cards** from the package's **Samples** tab for an example.
+
+See the [project guide](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.1/README.md) and [compatibility notes](Documentation~/Compatibility.md).

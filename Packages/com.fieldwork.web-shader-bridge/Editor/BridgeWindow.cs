@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace Fieldwork.WebShaderBridge.Editor
 {
-    internal sealed class BridgeWindow : EditorWindow
+    internal sealed partial class BridgeWindow : EditorWindow
     {
         SerializedObject settings;
         Vector2 scroll;
@@ -19,7 +19,6 @@ namespace Fieldwork.WebShaderBridge.Editor
         bool rules;
         bool showFallback;
         Material[][] unresolved = Array.Empty<Material[]>();
-        readonly HashSet<int> expanded = new HashSet<int>();
         [MenuItem("Tools/Web Shader Bridge")]
         static void Open() => GetWindow<BridgeWindow>("Web Shader Bridge");
 
@@ -37,6 +36,7 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         void OnEnable()
         {
+            minSize = new Vector2(400, 350);
             BridgeSettings.instance.hideFlags &= ~HideFlags.NotEditable;
             settings = new SerializedObject(BridgeSettings.instance);
             if (inspected && EditorUserBuildSettings.activeBuildTarget == BuildTarget.WebGL) EditorApplication.delayCall += RestorePreview;
@@ -51,24 +51,11 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         void OnGUI()
         {
-            EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
-            if (GUILayout.Button("Scan", EditorStyles.toolbarButton)) Run(false);
-            if (GUILayout.Button("Preview", EditorStyles.toolbarButton)) Run(true);
-            using (new EditorGUI.DisabledScope(review == null || review.errors.Count != 0))
-                if (GUILayout.Button("Apply", EditorStyles.toolbarButton))
-                {
-                    try { WebBuild.Apply(review); report = "Applied the reviewed Web material plan.\n\n" + review.Text; }
-                    catch (Exception ex) { report = ex.Message; }
-                    review = null;
-                }
-            GUILayout.FlexibleSpace();
-            EditorGUILayout.EndHorizontal();
-            scroll = EditorGUILayout.BeginScrollView(scroll);
-            if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.WebGL &&
-                BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.WebGL, BuildTarget.WebGL) && GUILayout.Button("Switch to Web build target"))
-                EditorUserBuildSettings.SwitchActiveBuildTargetAsync(BuildTargetGroup.WebGL, BuildTarget.WebGL);
-            DrawAsset();
-            DrawUnresolved();
+            DrawWorkspace();
+        }
+
+        void DrawAdvanced()
+        {
             var displayed = inspected ? assetReview : review;
             if (displayed != null)
                 foreach (var shader in displayed.primaryOptions.OrderBy(s => s.name, StringComparer.Ordinal))
@@ -132,28 +119,34 @@ namespace Fieldwork.WebShaderBridge.Editor
                 EditorGUILayout.PropertyField(settings.FindProperty("optionalTextures"), true);
                 EditorGUILayout.PropertyField(settings.FindProperty("webOnlyShaders"), true);
                 EditorGUILayout.PropertyField(settings.FindProperty("primaryShaders"), true);
+                EditorGUILayout.PropertyField(settings.FindProperty("graphTextureProviders"), true);
                 if (settings.ApplyModifiedProperties()) { BridgeSettings.instance.SaveRules(); review = null; assetReview = null; }
             }
-            if (report.Length == 0) EditorGUILayout.HelpBox("Switch to the Web build profile, then scan the project.", MessageType.Info);
-            else EditorGUILayout.TextArea(report, EditorStyles.wordWrappedLabel, GUILayout.ExpandHeight(true));
-            EditorGUILayout.EndScrollView();
+
         }
 
         void Run(bool preview)
         {
+            tiers.Clear();
+            suggestions.Clear();
+            pending.Clear();
             review = null;
+            isPreview = false;
+            applied = false;
             assetReview = null;
             inspected = null;
             unresolved = Array.Empty<Material[]>();
             try
             {
                 var audit = Audit.Run(Inventory.Scenes(), preview, true, true);
-                if (preview)
-                    unresolved = audit.unresolved.OrderBy(m => AssetDatabase.GetAssetPath(m), StringComparer.Ordinal)
+                unresolved = audit.unresolved.OrderBy(m => AssetDatabase.GetAssetPath(m), StringComparer.Ordinal)
                         .GroupBy(m => m.shader).OrderBy(g => g.Key ? g.Key.name : "", StringComparer.Ordinal)
                         .Select(g => g.ToArray()).ToArray();
                 report = (preview ? "Preview" : "Scan") + " - " + audit.errors.Count + " unresolved\n\n" + audit.Text;
-                if (preview) review = audit;
+                var choices = preview ? WebPreparation.NeedsReview(audit, accepted) : new List<Entry>();
+                pending = choices;
+                isPreview = preview;
+                review = audit;
             }
             catch (OperationCanceledException) { report = "Scan canceled. The approved plan is still active."; }
             catch (Exception ex) { report = ex.ToString(); }
@@ -163,14 +156,13 @@ namespace Fieldwork.WebShaderBridge.Editor
         {
             if (!inspected)
             {
-                using (new EditorGUI.DisabledScope(!CanPreviewAsset()))
-                    if (GUILayout.Button("Try selected shader or material")) OpenSelection();
+                if (CanPreviewAsset() && GUILayout.Button("Try selected shader or material")) OpenSelection();
                 return;
             }
             EditorGUILayout.LabelField("Single asset preview", EditorStyles.boldLabel);
             using (new EditorGUI.DisabledScope(true)) EditorGUILayout.ObjectField(inspected, typeof(UnityEngine.Object), false);
             EditorGUI.BeginChangeCheck();
-            numbered = EditorGUILayout.Toggle("Draw by pass index", numbered);
+            numbered = EditorGUILayout.Toggle("Check a specific draw pass", numbered);
             if (numbered) pass = Mathf.Max(0, EditorGUILayout.IntField("Pass index", pass));
             if (EditorGUI.EndChangeCheck()) { assetReview = null; report = "Preview the selected pass."; }
             EditorGUILayout.BeginHorizontal();
@@ -192,6 +184,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             EditorGUILayout.EndHorizontal();
             if (assetReview != null && inspected && EditorUserBuildSettings.activeBuildTarget == BuildTarget.WebGL)
             {
+                if (assetReview.errors.Count != 0 && inspected is Material failed && assetReview.IsUrp) DrawSuggestion(failed);
                 if (assetReview.errors.Count == 0)
                 {
                     showFallback = EditorGUILayout.Foldout(showFallback, "Fallback options", true);
@@ -217,32 +210,6 @@ namespace Fieldwork.WebShaderBridge.Editor
             catch (Exception ex) { report = ex.Message; }
         }
 
-        void DrawUnresolved()
-        {
-            if (unresolved.Length == 0) return;
-            EditorGUILayout.LabelField("Unresolved in this build", EditorStyles.boldLabel);
-            foreach (var group in unresolved)
-            {
-                if (!group[0]) continue;
-                Shader shader = group[0].shader;
-                int key = shader ? shader.GetInstanceID() : 0;
-                EditorGUILayout.BeginHorizontal();
-                bool show = EditorGUILayout.Foldout(expanded.Contains(key), (shader ? shader.name : "Missing shader") + " (" + group.Length + ")", true);
-                if (shader && GUILayout.Button("Shader rule", GUILayout.Width(90))) OpenRule(shader, null);
-                EditorGUILayout.EndHorizontal();
-                if (!show) { expanded.Remove(key); continue; }
-                expanded.Add(key);
-                foreach (var material in group.Where(m => m))
-                {
-                    EditorGUILayout.BeginHorizontal();
-                    if (GUILayout.Button(new GUIContent(material.name, AssetDatabase.GetAssetPath(material)), EditorStyles.linkLabel))
-                        EditorGUIUtility.PingObject(material);
-                    if (GUILayout.Button("Material rule", GUILayout.Width(90))) OpenRule(null, material);
-                    EditorGUILayout.EndHorizontal();
-                }
-            }
-        }
-
         void OpenRule(Shader shader, Material material)
         {
             var project = BridgeSettings.instance;
@@ -255,6 +222,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 project.SaveRules();
             }
             rules = true;
+            advanced = true;
             review = null;
             assetReview = null;
             settings.Update();

@@ -369,7 +369,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         }
 
         public static string Candidate(Shader sourceShader, out string edits, bool urp = false, string[] optionalTextures = null,
-            Shader layout = null, string layoutTag = null)
+            Shader layout = null, string layoutTag = null, Action rendererOnly = null)
         {
             string source = Read(sourceShader);
             edits = "";
@@ -380,6 +380,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (regions.Count == 0 || layoutTag == null && regions.Count > data.SerializedSubshaderCount ||
                 NeedsCustom(masked.Substring(0, regions[0].start), false)) return null;
             var changes = new List<string>();
+            int rendererEdits = 0;
             var replacements = new List<(int offset, int length, string value)>();
             string assetPath = AssetDatabase.GetAssetPath(sourceShader);
             bool checkLod = urp && sourceShader.keywordSpace.FindKeyword("LOD_FADE_CROSSFADE").isValid && File.Exists(Physical(LodHeader));
@@ -400,6 +401,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 {
                     string after = Change(match);
                     if (after == match.Value) continue;
+                    if (match.Groups[2].Value == "only_renderers" || match.Groups[2].Value == "exclude_renderers") rendererEdits++;
                     int offset = start + block.Index + match.Index;
                     // A trailing comment is outside the rewritten directive.
                     int length = match.Value.TrimEnd(' ', '\t').Length;
@@ -541,6 +543,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             replacements.Add((name.Index, name.Length, "Hidden/Fieldwork/Web/" + AssetDatabase.AssetPathToGUID(assetPath)));
             string code = Replace(source, replacements);
             edits = string.Join("\n", changes);
+            if (rendererEdits == changes.Count && regions.Count == 1 && DeclaredFallback(masked) == null) rendererOnly?.Invoke();
             return RelocateIncludes(code, assetPath);
         }
 

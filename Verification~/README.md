@@ -67,3 +67,15 @@ From the repository root, archive the committed package directory. Use the versi
 ```text
 git archive --format=tar.gz --prefix=package/ --output=com.fieldwork.web-shader-bridge-0.2.4.tgz HEAD:Packages/com.fieldwork.web-shader-bridge
 ```
+
+## Material window and Shader Graph
+
+Run the stock Shader Graph cases against a release tarball in an empty project. Use a short project path on Windows.
+
+```text
+python UrpWorkflow~/verify.py --editor <Unity.exe> --package <release.tgz> --project <empty-project>
+```
+
+The fixture imports Feature Examples and Production Ready Shaders from Shader Graph 17.0.4. It records one result per graph with shared dependencies missing, then repeats the scan with the dependencies installed. It checks a real GLES Custom Function error, a depth texture repair, and isolated pipeline and renderer settings for a Web quality level. Results are in `graph-missing-shared.tsv`, `graph-samples.tsv` and `workflow.json`.
+
+To check the window itself, use a separate empty URP project on Web. Copy `UrpWorkflow~/Player~` into `Assets/WindowPair` and choose **Tools > Web Shader Bridge Verification > Prepare window sample**. Open **Tools > Web Shader Bridge**, click **Prepare for Web**, review the URP/Lit suggestion for Courtyard Glass and accept it. Run `Fieldwork.WebShaderBridge.Verification.MaterialPairBuild.Web` as an Editor execute method. The Web player compares that material with a stock URP/Lit reference. Run the browser probes with the `MATERIAL_PAIR` marker. The `MaterialPairBuild.Windows` method builds a Windows player that checks the original shader name.

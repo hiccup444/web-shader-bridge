@@ -10,7 +10,8 @@ namespace Fieldwork.WebShaderBridge.Editor
 {
     internal sealed class WebCompiler : IDisposable
     {
-        readonly Dictionary<string, string> cache = new Dictionary<string, string>();
+        readonly Dictionary<Shader, string> graphImports = new Dictionary<Shader, string>();
+        readonly Dictionary<string, (string error, int queue)> cache = new Dictionary<string, (string, int)>();
         readonly Dictionary<string, HashSet<(string name, string kind)>> samplers = new Dictionary<string, HashSet<(string, string)>>();
         readonly Dictionary<(Shader, int, int), PassInput> passInputs = new Dictionary<(Shader, int, int), PassInput>();
         readonly Dictionary<Shader, List<(int start, string text)>> subSources = new Dictionary<Shader, List<(int, string)>>();
@@ -63,15 +64,23 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         public string Check(Shader shader, string[] keywords, int? passIndex = null, int cameraRenderer = -1,
             HashSet<(string name, string kind)> observed = null, HashSet<string> selectedFallbacks = null, bool featureDraw = false)
+            => CheckQueue(shader, keywords, out _, passIndex, cameraRenderer, observed, selectedFallbacks, featureDraw);
+
+        internal string CheckQueue(Shader shader, string[] keywords, out int queue, int? passIndex = null, int cameraRenderer = -1,
+            HashSet<(string name, string kind)> observed = null, HashSet<string> selectedFallbacks = null, bool featureDraw = false)
         {
+            queue = -1;
             if (!shader || shader.name == "Hidden/InternalErrorShader") return "Missing shader reference.";
             if (string.IsNullOrEmpty(shader.name)) return "Unity could not import the shader. Check its ShaderLab syntax and importer messages.";
+            if (!graphImports.TryGetValue(shader, out var importError))
+                graphImports[shader] = importError = GraphResources.ImportError(shader);
+            if (importError != null) return importError;
             string key = shader.GetInstanceID() + ":" + passIndex + ":" + cameraRenderer + ":" + featureDraw + ":" + string.Join(" ", keywords.OrderBy(k => k));
-            if (!cache.TryGetValue(key, out var result))
+            if (!cache.TryGetValue(key, out var saved))
             {
                 var resources = new HashSet<(string, string)>();
                 var selected = new HashSet<string>();
-                result = Compile(shader, keywords, passIndex, cameraRenderer, featureDraw, resources, out bool hardwareUnavailable);
+                string result = Compile(shader, keywords, passIndex, cameraRenderer, featureDraw, resources, out bool hardwareUnavailable, out queue);
                 if (result != null && hardwareUnavailable && !generated.Contains(shader) && !string.IsNullOrEmpty(fallbacks[shader]) && checkingFallbacks.Add(key))
                 {
                     try
@@ -79,9 +88,10 @@ namespace Fieldwork.WebShaderBridge.Editor
                         string name = fallbacks[shader];
                         var fallback = Shader.Find(name);
                         if (fallback && fallback != shader && !name.EndsWith("/FallbackError", StringComparison.Ordinal) &&
-                            Check(fallback, keywords, passIndex, cameraRenderer, resources, featureDraw: featureDraw) == null)
+                            CheckQueue(fallback, keywords, out int fallbackQueue, passIndex, cameraRenderer, resources, featureDraw: featureDraw) == null)
                         {
                             result = null;
+                            queue = fallbackQueue;
                             selected.Add(name);
                             if (textureLimits.TryGetValue(fallback, out var limits))
                             {
@@ -97,15 +107,19 @@ namespace Fieldwork.WebShaderBridge.Editor
                 {
                     var keyword = Layout(shader).keywordSpace.FindKeyword(lod);
                     if (keyword.isValid && keyword.isOverridable)
-                        result = Check(shader, keywords.Append(lod).ToArray(), passIndex, cameraRenderer, resources, selected, featureDraw);
+                    {
+                        result = CheckQueue(shader, keywords.Append(lod).ToArray(), out int lodQueue, passIndex, cameraRenderer, resources, selected, featureDraw);
+                        if (queue != lodQueue) queue = -1;
+                    }
                 }
                 samplers[key] = resources;
                 usedFallbacks[key] = selected.Count == 0 ? Array.Empty<string>() : selected.ToArray();
-                cache[key] = result;
+                cache[key] = saved = (result, queue);
             }
-            if (result == null && observed != null) observed.UnionWith(samplers[key]);
-            if (result == null && selectedFallbacks != null) selectedFallbacks.UnionWith(usedFallbacks[key]);
-            return result;
+            queue = saved.queue;
+            if (saved.error == null && observed != null) observed.UnionWith(samplers[key]);
+            if (saved.error == null && selectedFallbacks != null) selectedFallbacks.UnionWith(usedFallbacks[key]);
+            return saved.error;
         }
 
         internal Shader CreateCandidate(string code)
@@ -220,9 +234,9 @@ namespace Fieldwork.WebShaderBridge.Editor
             return linkedSources[path];
         }
 
-        internal string CandidateSource(Shader shader, out string edits, string[] textures = null, bool webOnly = false)
+        internal string CandidateSource(Shader shader, out string edits, string[] textures = null, bool webOnly = false, Action rendererOnly = null)
         {
-            var code = ShaderSource.Candidate(shader, out edits, urp, textures, Layout(shader), layoutTags[shader]);
+            var code = ShaderSource.Candidate(shader, out edits, urp, textures, Layout(shader), layoutTags[shader], webOnly ? null : rendererOnly);
             if (!webOnly || code == null) return code;
             var restricted = ShaderSource.ForWebRenderer(code);
             if (restricted == null) return null;
@@ -333,9 +347,10 @@ namespace Fieldwork.WebShaderBridge.Editor
         static readonly HashSet<string> Auxiliary = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             { "ShadowCaster", "DepthOnly", "DepthNormals", "DepthNormalsOnly", "NormalsRendering" };
 
-        string Compile(Shader shader, string[] keywords, int? passIndex, int cameraRenderer, bool featureDraw, HashSet<(string, string)> resources, out bool hardwareUnavailable)
+        string Compile(Shader shader, string[] keywords, int? passIndex, int cameraRenderer, bool featureDraw, HashSet<(string, string)> resources, out bool hardwareUnavailable, out int queue)
         {
             hardwareUnavailable = true;
+            queue = -1;
             if (!rendererChoices.TryGetValue(cameraRenderer, out var renderers))
             {
                 renderers = pipelines.Length == 0 ? new[] { Renderer.Forward } :
@@ -499,6 +514,9 @@ namespace Fieldwork.WebShaderBridge.Editor
                         compiled++;
                         color |= drawable;
                         resources.UnionWith(IntegerSamplers.Read(result.ShaderData));
+                        if (urp && AssetDatabase.GetAssetPath(shader).EndsWith(".shadergraph", StringComparison.OrdinalIgnoreCase))
+                            foreach (var binding in result.TextureBindings ?? Array.Empty<ShaderData.TextureBindingInfo>())
+                                if (binding.Name == GraphResources.Color || binding.Name == GraphResources.Depth) resources.Add((binding.Name, "camera"));
                         int textures = IntegerSamplers.FragmentTextures(result.ShaderData);
                         if (textures > 16)
                         {
@@ -512,7 +530,11 @@ namespace Fieldwork.WebShaderBridge.Editor
                     return shader.name + " / subshader " + s + " [" + variant + "]: no color pass for the configured Web URP renderer. LightMode: " +
                         string.Join(", ", modes.Select(m => string.IsNullOrEmpty(m) ? "<untagged>" : m)) +
                         ". Use a forward or Universal2D color pass for the selected renderer, or map a raster fallback. Custom renderer features need a player test.";
-                if (compiled > 0 && failures.Count == 0) return null;
+                if (compiled > 0 && failures.Count == 0)
+                {
+                    queue = GraphResources.QueueIndex(sub.FindTagValue(new ShaderTagId("Queue")).name);
+                    return null;
+                }
                 errors.AddRange(failures);
                 if (compilerError) break;
             }

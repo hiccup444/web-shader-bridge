@@ -1,35 +1,39 @@
 # Web Shader Bridge
 
-Review materials for a WebGL 2 player in Unity 6.0 LTS. The package compiles material keyword sets with Unity's GLES3 compiler and records the substitutions you approve. Built-in and URP projects use the same package.
+Prepare materials for WebGL 2 in Unity 6.0 LTS. Open **Tools > Web Shader Bridge** and click **Prepare for Web**. The window shows which materials are ready and which need a decision.
 
 ## Install
 
 Open Package Manager from Unity's **Window** menu. Choose **+ > Install package from git URL**, paste the URL below, and click **Install**.
 
 ```text
-https://github.com/hiccup444/web-shader-bridge.git?path=/Packages/com.fieldwork.web-shader-bridge#v0.2.4
+https://github.com/hiccup444/web-shader-bridge.git?path=/Packages/com.fieldwork.web-shader-bridge#v0.3.0-preview.1
 ```
 
 To upgrade a project that used the old repository-root URL, replace the URL for `com.fieldwork.web-shader-bridge` in `Packages/manifest.json` with the one above.
 
-To install from a file, download the [0.2.4 tarball](https://github.com/hiccup444/web-shader-bridge/raw/refs/heads/main/Releases~/0.2.4/com.fieldwork.web-shader-bridge-0.2.4.tgz) and choose **Install package from tarball** in the same menu.
+For a local install, choose **Install package from tarball** and select the [preview tarball](Releases~/0.3.0-preview.1/com.fieldwork.web-shader-bridge-0.3.0-preview.1.tgz). The [0.2.4 release](https://github.com/hiccup444/web-shader-bridge/tree/v0.2.4) remains available.
+
+## Prepare a project
+
+1. Install **Web Build Support** in Unity Hub. In **File > Build Profiles**, switch to **Web** and add your scenes.
+2. Open **Tools > Web Shader Bridge** and click **Prepare for Web**. The window checks the materials used in the build. It saves verified copies automatically when the only edit lets the original shader compile for Web.
+3. If a material needs attention, click its name to find it in the project. In URP, **Review URP/Lit replacement...** shows proposed properties and keywords. Choose Lit, Simple Lit, Unlit or a particle shader and click **Use ... on Web** to accept the change for that material. Target reductions and other changes to a shader's behavior appear under **Review changes to appearance**.
+4. When the window shows **Ready to build**, open **Build Profiles** and use **Build** or **Build and Run**. Test transitions, lighting and transparency in your player.
+
+**Rendering settings** shows missing camera textures and optional performance changes. Pick a Web quality level before enabling a texture or changing rendering options. On Unity 6.0 the bridge copies the pipeline and any renderer it edits. A quality level shared with desktop gets a separate Web level. The project owns those assets under `Assets/WebShaderBridge/Quality`. For a profile that overrides the quality list, assign a dedicated Web level in that profile. Shared volume profiles open in the Inspector for review.
+
+For a Shader Graph, the report checks Unity's graph importer and the camera textures used by the compiled draw. A missing subgraph, a failing Custom Function, Scene Color or Scene Depth can each need a different fix. **Open Shader Graph** opens the asset. Confirm a custom texture provider only for a draw where your camera, renderer feature or script supplies it. A single-asset preview assumes the default Web camera. The project check also reads scene camera overrides. When the same material is drawn by numbered renderer features on different renderers, the preview can report a texture from another feature's pass. Check the pass and camera shown before changing a quality setting.
+
+A URP project with old Built-in materials can open Unity's Render Pipeline Converter from a material card. Unity's converter edits source materials across platforms. The suggested Web replacements apply in the Web player.
+
+![Unity material review showing the proposed URP/Lit properties for Courtyard Glass](Releases~/0.3.0-preview.1/Material-review.png)
 
 ## Try one shader
 
-With Web active, right-click a shader, Shader Graph or material in the Project window and choose **Web Shader Bridge > Preview for WebGL 2**. A material uses its enabled keywords. A shader uses its default variant. For a blit or renderer feature, select **Draw by pass index** and enter the pass it draws.
+Right-click a shader, Shader Graph or material and choose **Web Shader Bridge > Preview for WebGL 2**. To check a full-screen effect, choose **Check a specific draw pass**. A proposed source edit can be saved as a separate shader with **Save Web shader copy**. Choose **Preview project** to check the build.
 
-If the shader needs a source edit, the preview shows the change. **Save Web shader copy** writes a separate shader under Assets and verifies the imported copy. Its includes still refer to the original files. Choose **Preview project** to review and approve substitutions for a build.
-
-If a shader compiles but looks wrong in the browser, expand **Fallback options** in its preview. A material override lets you keep the rest of that shader's materials on their original path.
-
-## Build for WebGL 2
-
-1. In Unity Hub, install **Web Build Support** for your Editor version.
-2. In **File > Build Profiles**, switch to **Web**. Use the default WebGL 2 graphics API or select OpenGLES3. Add your scenes to the profile.
-3. Open **Tools > Web Shader Bridge** and click **Scan**. Each material lists its shader and the asset roots that bring it into the build. Loose project prefabs appear for review. An issue in a loose prefab becomes a build error when a scene, Resources asset or registered root uses it.
-4. Click **Preview**. Review the pass edits and material mappings. Expand an unresolved shader to see its materials. **Shader rule** opens a reusable mapping. **Material rule** opens an override for that asset. Choose the fallback under **Rules and dynamic assets**, then preview again.
-5. Click **Apply** when the preview has no unresolved build errors. Commit `ProjectSettings/WebShaderBridge.asset` if you changed rules and `Assets/WebShaderBridge` with its metadata if Apply created a plan.
-6. Use **Build** or **Build and Run** in the Web profile. A stale approval stops the build and points back to the preview. The latest text report is in `Library/WebShaderBridge/audit.txt`.
+**Advanced options** contains Scan, Preview, Apply, dynamic roots and reusable rules. **Compiler details** contains the full report. Commit `ProjectSettings/WebShaderBridge.asset` and the generated assets under `Assets/WebShaderBridge` after accepting project changes. The last project report is in `Library/WebShaderBridge/audit.txt`.
 
 ## Fallback rules
 
@@ -90,4 +94,4 @@ The left card is green and keeps its original shader. The blue center card uses 
 
 Add `com.fieldwork.web-shader-bridge` to the project's `testables` array in `Packages/manifest.json`. Install Unity Test Framework, switch to Web, and run **Fieldwork.WebShaderBridge.Editor.Tests** in Edit Mode. For release testing from a repository checkout, see the [verification fixtures](Verification~/README.md).
 
-See the [0.2.4 verification report](Releases~/0.2.4/Verification.md) and [compatibility notes](Packages/com.fieldwork.web-shader-bridge/Documentation~/Compatibility.md).
+See the [preview verification report](Releases~/0.3.0-preview.1/Verification.md), [0.2.4 verification report](Releases~/0.2.4/Verification.md) and [compatibility notes](Packages/com.fieldwork.web-shader-bridge/Documentation~/Compatibility.md).

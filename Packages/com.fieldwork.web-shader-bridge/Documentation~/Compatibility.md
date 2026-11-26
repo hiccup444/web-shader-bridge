@@ -1,5 +1,7 @@
 # Compatibility
 
+The [0.3.0 preview report](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.1/Releases~/0.3.0-preview.1/Verification.md) records the tests for the material review window, Web quality settings and Shader Graph samples. The release checks below describe their named earlier artifacts.
+
 The release baseline is Unity 6000.0.65f1 (a18e2220bd50) on Windows x64. Install Web Build Support from the same editor installation. Select WebGL 2 in the Web graphics settings.
 
 The table includes checks from earlier releases. The [0.2.4 verification report](https://github.com/hiccup444/web-shader-bridge/blob/main/Releases~/0.2.4/Verification.md) lists the runs completed against this tarball.
@@ -23,3 +25,9 @@ The compiler target is OpenGL ES 3.0 through WebGL 2. The URP lighting tests use
 The release reports record artifact hashes and observed build and browser results. The [verification fixtures](https://github.com/hiccup444/web-shader-bridge/tree/v0.2.4/Verification~) run from a checkout of the repository.
 
 Unity can compile a pass in the Editor even when its renderer restrictions keep it out of the player. For conditional restrictions in an authored vertex/fragment pass, the bridge checks which restriction Unity imports for the Web platform. The conditional verification fixture builds a player without the bridge, reads the pixels drawn by each shader, then installs the tarball and compares the audit with those pixels.
+
+## Web effects
+
+VFX Graph and compute dispatch need an alternative for WebGL 2. Use a Particle System (Shuriken), a mesh animation, a raster pass or CPU code suited to the effect. Indirect draws and GPU skinning require a different code path on this target. Ordinary skinned meshes can use CPU skinning. See [Unity's Web graphics API comparison](https://docs.unity.com/en-us/engine/6000.6/manual/platform-specific/webgl/develop/graphics/web-graphics-apis-intro).
+
+For HDRP projects, migrate the render pipeline and materials first. See [Unity's HDRP to URP migration guide](https://docs.unity.com/en-us/engine/6000.6/manual/render-pipelines/universal-render-pipeline/introduction/installing-and-configuring-urp/migrating-from-hdrp/convert-hdrp-shaders-to-urp).

@@ -150,6 +150,20 @@ namespace Fieldwork.WebShaderBridge.Verification
             var audit = ReviewPrimaryPasses(FieldScene, false);
             File.WriteAllText("field-audit.txt", audit.Text);
             WebBuild.Check(audit);
+            if (Urp)
+            {
+                var water = AssetDatabase.LoadAssetAtPath<Material>(Folder + "/Water.mat");
+                int original = water.rawRenderQueue;
+                try
+                {
+                    water.renderQueue = (int)RenderQueue.Geometry;
+                    var early = Audit.Run(new[] { FieldScene }, true, false);
+                    if (!early.errors.Any(e => e.Contains("Water.mat") && e.Contains("before the standard scene color copy")))
+                        throw new Exception("An opaque queue override failed to flag the water draw.\n" + early.Text);
+                    Debug.Log("WATER_QUEUE PASS transparent shader default and opaque material override");
+                }
+                finally { water.renderQueue = original; }
+            }
             if (audit.recipe.entries.Count != (Urp ? 0 : 2)) throw new Exception("Unexpected field plan.\n" + audit.Text);
             WebBuild.Apply(audit);
         }

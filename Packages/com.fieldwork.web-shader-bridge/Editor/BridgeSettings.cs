@@ -43,10 +43,22 @@ namespace Fieldwork.WebShaderBridge.Editor
         public List<KeywordMap> keywords = new List<KeywordMap>();
     }
 
+    [Serializable]
+    public class GraphTextureProvider
+    {
+        public Shader graph;
+        public Material material;
+        public UnityEngine.Rendering.RenderPipelineAsset pipeline;
+        public string camera;
+        public int renderer;
+        public string texture;
+    }
+
     [FilePath("ProjectSettings/WebShaderBridge.asset", FilePathAttribute.Location.ProjectFolder)]
     public sealed class BridgeSettings : ScriptableSingleton<BridgeSettings>
     {
         public List<FallbackRule> fallbacks = new List<FallbackRule>();
+        public List<GraphTextureProvider> graphTextureProviders = new List<GraphTextureProvider>();
         public List<Object> dynamicRoots = new List<Object>();
         [Tooltip("Use the unclustered light loop when available, or zero optional integer texture loads in this shader's Web copy.")]
         public List<OptionalTextureRule> optionalTextures = new List<OptionalTextureRule>();

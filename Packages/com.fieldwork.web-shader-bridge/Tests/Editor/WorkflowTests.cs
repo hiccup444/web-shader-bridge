@@ -1,0 +1,149 @@
+using System;
+using System.IO;
+using System.Linq;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+using Fieldwork.WebShaderBridge.Editor;
+
+namespace Fieldwork.WebShaderBridge.Tests
+{
+    public class WorkflowTests
+    {
+        string directory;
+
+        [SetUp]
+        public void SetUp()
+        {
+            directory = "Assets/WebWorkflow-" + Guid.NewGuid().ToString("N");
+            Directory.CreateDirectory(directory);
+            AssetDatabase.Refresh();
+        }
+
+        [TearDown]
+        public void TearDown() => AssetDatabase.DeleteAsset(directory);
+
+        Shader Import(string pragmas, string properties = "")
+        {
+            string path = directory + "/Test.shader";
+            File.WriteAllText(path, "Shader \"Hidden/WebShaderBridge/Workflow\" { Properties { " + properties +
+                " } SubShader { Pass {\nCGPROGRAM\n#pragma vertex vert_img\n#pragma fragment Frag\n" + pragmas +
+                "\n#include \"UnityCG.cginc\"\nfloat4 Frag(v2f_img i) : SV_Target {\n#if SHADER_TARGET >= 45\nreturn float4(1,0,0,1);" +
+                "\n#else\nreturn float4(0,1,0,1);\n#endif\n}\nENDCG\n} } Fallback Off }");
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            return AssetDatabase.LoadAssetAtPath<Shader>(path);
+        }
+
+        [TestCase("#pragma only_renderers d3d11", true)]
+        [TestCase("#pragma exclude_renderers gles3", true)]
+        [TestCase("#pragma target 4.5", false)]
+        [TestCase("#pragma only_renderers d3d11\n#pragma target 4.5", false)]
+        public void OnlyRendererListChangesCanSkipAppearanceReview(string pragmas, bool safe)
+        {
+            var shader = Import(pragmas);
+            var audit = Audit.PreviewAsset(shader);
+            Assert.IsNotNull(audit.selectedCode, audit.Text);
+            Assert.AreEqual(safe, audit.rendererOnly.Contains(shader), audit.Text);
+        }
+
+        [Test]
+        public void QueueComesFromTheWebSubshader()
+        {
+            var shader = Import("");
+            string path = AssetDatabase.GetAssetPath(shader);
+            var source = File.ReadAllText(path).Replace("SubShader {",
+                "SubShader { Tags { \"RenderPipeline\"=\"HDRenderPipeline\" \"Queue\"=\"Geometry\" } Pass {} } " +
+                "SubShader { Tags { \"Queue\"=\"Transparent-10\" }");
+            File.WriteAllText(path, source);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            using var compiler = new WebCompiler(false);
+            Assert.IsNull(compiler.CheckQueue(shader, Array.Empty<string>(), out int queue));
+            Assert.AreEqual(2990, queue);
+            Assert.IsNull(compiler.CheckQueue(shader, Array.Empty<string>(), out int cachedQueue));
+            Assert.AreEqual(queue, cachedQueue);
+            Assert.AreEqual(2500, GraphResources.QueueIndex("Geometry+500"));
+            Assert.AreEqual(2501, GraphResources.QueueIndex("Geometry+501"));
+            Assert.AreEqual(2000, GraphResources.QueueIndex(null));
+        }
+
+        [Test]
+        public void ApprovalTracksTheVerifiedMaterialEntry()
+        {
+            var shader = Import("");
+            var material = new Material(shader);
+            AssetDatabase.CreateAsset(material, directory + "/Source.mat");
+            var entry = new Entry { material = AssetKey.Of(material), shader = AssetKey.Of(shader), inputHash = "first" };
+            var audit = new Audit();
+            audit.recipe.entries.Add(entry);
+            var accepted = new System.Collections.Generic.Dictionary<Material, string> { [material] = JsonUtility.ToJson(entry) };
+            Assert.IsEmpty(WebPreparation.NeedsReview(audit, accepted));
+            entry.inputHash = "changed";
+            CollectionAssert.AreEqual(new[] { entry }, WebPreparation.NeedsReview(audit, accepted));
+        }
+
+#if FIELDWORK_TEST_URP
+        [Test]
+        public void GraphProviderBelongsToOneCameraAndMaterial()
+        {
+            var urp = Type.GetType("UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset, Unity.RenderPipelines.Universal.Runtime");
+            var renderer = ScriptableObject.CreateInstance("UniversalRendererData");
+            AssetDatabase.CreateAsset(renderer, directory + "/Renderer.asset");
+            var pipeline = (UnityEngine.Rendering.RenderPipelineAsset)urp.GetMethod("Create", new[] { renderer.GetType().BaseType }).Invoke(null, new object[] { renderer });
+            AssetDatabase.CreateAsset(pipeline, directory + "/Pipeline.asset");
+            var shader = Import("");
+            var material = new Material(shader);
+            AssetDatabase.CreateAsset(material, directory + "/Graph.mat");
+            var resources = new GraphResources(new[] { pipeline });
+            var a = new GraphCamera { id = "scene/0", name = "Camera", color = 0, depth = 0, renderer = -1 };
+            var b = new GraphCamera { id = "scene/1", name = "Camera", color = 0, depth = 0, renderer = -1 };
+            var rule = new GraphTextureProvider { graph = shader, material = material, pipeline = pipeline, camera = a.id, renderer = -1, texture = GraphResources.Depth };
+            BridgeSettings.instance.graphTextureProviders.Add(rule);
+            try
+            {
+                var issues = resources.Check(shader, new[] { GraphResources.Depth }, new[] { a, b }, material).ToArray();
+                Assert.AreEqual(1, issues.Length);
+                Assert.AreEqual(b.id, issues[0].camera);
+                Assert.IsTrue(issues[0].blocking);
+                Assert.AreEqual(2, resources.Check(shader, new[] { GraphResources.Depth }, new[] { a, b }).Count());
+                a.depth = 1;
+                Assert.IsEmpty(resources.Check(shader, new[] { GraphResources.Depth }, new[] { a }));
+                a.overlay = true;
+                Assert.IsFalse(resources.Check(shader, new[] { GraphResources.Depth }, new[] { a }).Single().blocking);
+            }
+            finally { BridgeSettings.instance.graphTextureProviders.Remove(rule); }
+        }
+
+        [Test]
+        public void SuggestedReplacementCopiesMainAttributesAndDeclaredKeywords()
+        {
+            var target = Shader.Find("Universal Render Pipeline/Lit");
+            var shader = Import("#pragma multi_compile_local _ _ALPHATEST_ON", "[MainColor] _Ink(\"Ink\",Color)=(1,1,1,1)\n" +
+                "[MainTexture] _Art(\"Art\",2D)=\"white\"{}\n_BumpMap(\"Normal\",2D)=\"bump\"{}\n");
+            var material = new Material(shader);
+            Material replacement = null;
+            try
+            {
+                material.SetColor("_Ink", Color.cyan);
+                material.SetTexture("_Art", Texture2D.blackTexture);
+                material.SetTextureScale("_Art", new Vector2(2, 4));
+                material.EnableKeyword("_ALPHATEST_ON");
+                var rule = FallbackSuggestions.Suggest(material, target);
+                CollectionAssert.Contains(rule.properties.Select(p => p.from + ":" + p.to), "_Art:_BaseMap");
+                CollectionAssert.Contains(rule.properties.Select(p => p.from + ":" + p.to), "_Ink:_BaseColor");
+                CollectionAssert.Contains(rule.properties.Select(p => p.from + ":" + p.to), "_BumpMap:_BumpMap");
+                replacement = MaterialBuilder.Create(material, target, rule.properties, rule.keywords);
+                Assert.AreEqual(Color.cyan, replacement.GetColor("_BaseColor"));
+                Assert.AreSame(Texture2D.blackTexture, replacement.GetTexture("_BaseMap"));
+                Assert.AreEqual(new Vector2(2, 4), replacement.GetTextureScale("_BaseMap"));
+                Assert.IsTrue(replacement.IsKeywordEnabled("_ALPHATEST_ON"));
+                Assert.AreSame(shader, material.shader);
+            }
+            finally
+            {
+                if (replacement) UnityEngine.Object.DestroyImmediate(replacement);
+                UnityEngine.Object.DestroyImmediate(material);
+            }
+        }
+#endif
+    }
+}

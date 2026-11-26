@@ -15,6 +15,10 @@ namespace Fieldwork.WebShaderBridge.Editor
         public readonly List<string> errors = new List<string>();
         public readonly List<string> notes = new List<string>();
         public readonly List<string> rows = new List<string>();
+        internal bool IsUrp => urp;
+        internal bool ParticleDraw(Material material) => context != null && context.particles.Contains(material);
+        internal readonly HashSet<Material> buildMaterials = new HashSet<Material>();
+        internal readonly Dictionary<Material, string> problems = new Dictionary<Material, string>();
         internal readonly HashSet<Material> unresolved = new HashSet<Material>();
         internal readonly Dictionary<Shader, ProgramUses> programs = new Dictionary<Shader, ProgramUses>();
         readonly Dictionary<Shader, Shader> candidates = new Dictionary<Shader, Shader>();
@@ -23,6 +27,12 @@ namespace Fieldwork.WebShaderBridge.Editor
         WebCompiler compiler;
         bool urp;
         GraphResources graphResources;
+        readonly Dictionary<RenderPipelineAsset, WebCompiler> graphCompilers = new Dictionary<RenderPipelineAsset, WebCompiler>();
+        Inventory context;
+        internal readonly List<GraphIssue> graphIssues = new List<GraphIssue>();
+        internal readonly List<string> effectNotes = new List<string>();
+        internal readonly List<UrpFinding> qualityFindings = new List<UrpFinding>();
+        internal readonly HashSet<Shader> rendererOnly = new HashSet<Shader>();
         internal string selectedCode;
         internal string selectedFingerprint;
         internal readonly HashSet<(Shader shader, string texture)> integerOptions = new HashSet<(Shader, string)>();
@@ -59,6 +69,8 @@ namespace Fieldwork.WebShaderBridge.Editor
         void ReleaseCandidates()
         {
             compiler?.Dispose();
+            foreach (var perPipeline in graphCompilers.Values) perPipeline.Dispose();
+            graphCompilers.Clear();
             foreach (var shader in candidates.Values) if (shader) Object.DestroyImmediate(shader);
             candidates.Clear();
         }
@@ -99,7 +111,19 @@ namespace Fieldwork.WebShaderBridge.Editor
         {
             compiler = new WebCompiler(inventory.urp, progress: interactive ? ShowProgress : (Action<string, float>)null);
             urp = inventory.urp;
-            if (urp) graphResources = new GraphResources(Inventory.WebPipelines());
+            context = inventory;
+            if (inventory.skinned && PlayerSettings.meshDeformation.ToString() != "CPU")
+            {
+                string note = "These scenes or prefabs use skinned meshes. WebGL 2 uses CPU skinning. Profile animated meshes in the Web player if they depend on GPU deformation.";
+                effectNotes.Add(note);
+                notes.Add(note);
+            }
+            if (urp)
+            {
+                var pipelines = Inventory.WebPipelines();
+                graphResources = new GraphResources(pipelines);
+                foreach (var pipeline in pipelines.Where(p => p)) qualityFindings.AddRange(UrpSettings.Review(pipeline));
+            }
             var covered = new HashSet<Shader>();
             var shaders = new List<Shader>();
             int index = 0;
@@ -111,12 +135,24 @@ namespace Fieldwork.WebShaderBridge.Editor
                 index++;
                 bool used = inventory.used.Contains(path);
                 var type = AssetDatabase.GetMainAssetTypeAtPath(path);
+                if (used && urp && type?.FullName == "UnityEngine.Rendering.VolumeProfile")
+                    qualityFindings.AddRange(UrpSettings.Volumes(AssetDatabase.LoadMainAssetAtPath(path)));
+                if (used && type == typeof(MonoScript) && path.StartsWith("Assets/", StringComparison.Ordinal))
+                {
+                    string code = ShaderSource.WithoutComments(File.ReadAllText(ShaderSource.Physical(path)));
+                    if (System.Text.RegularExpressions.Regex.IsMatch(code, @"\b(?:DrawMeshInstancedIndirect|RenderMeshIndirect|DrawProceduralIndirect|RenderPrimitivesIndirect)\s*\("))
+                    {
+                        string note = path + " contains an indirect draw. Provide a CPU-driven mesh or particle draw on WebGL 2 if the player executes that path.";
+                        effectNotes.Add(note);
+                        notes.Add(note);
+                    }
+                }
                 if (type == typeof(ShaderVariantCollection))
                 {
                     if (used) InspectCollection(path, covered);
                 }
                 if (path.EndsWith(".vfx", StringComparison.OrdinalIgnoreCase))
-                    Problem(used, path + ": supply a Web raster or particle alternative and remove this visual effect from the Web build roots.");
+                    Problem(used, path + ": VFX Graph needs compute shaders. Replace this effect with a Particle System (Shuriken) or a mesh animation in the Web build.");
                 if (type == typeof(Shader)) { shaders.Add(AssetDatabase.LoadAssetAtPath<Shader>(path)); continue; }
                 if (type == typeof(ComputeShader))
                 {
@@ -168,6 +204,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     "\nUse a Web-compatible shader for the direct reference, or switch the caller to a reviewed material.");
                 else
                 {
+                    InspectGraph(shader, null, samplers, inventory.used.Contains(path), path, Array.Empty<string>(), direct || !feature && overridePasses == null, overridePasses, feature);
                     ObserveSamplers(shader, null, samplers, null);
                     rows.Add("Original shader: " + path + " [default]");
                 }
@@ -219,7 +256,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (used)
             {
                 errors.Add(message);
-                if (material) unresolved.Add(material);
+                if (material) { unresolved.Add(material); problems[material] = message; }
             }
             else notes.Add(message);
         }
@@ -227,6 +264,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         void InspectMaterial(Material material, string label, bool used, bool preview, bool normal = true, HashSet<int> passes = null,
             bool recordPlan = true, HashSet<int> cameras = null)
         {
+            if (used && recordPlan) buildMaterials.Add(material);
             var samplers = new HashSet<(string name, string kind)>();
             var authoredFallbacks = new HashSet<string>(StringComparer.Ordinal);
             string Check(Shader shader, string[] keywords)
@@ -257,6 +295,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             graphResources?.Inspect(source, notes);
             var keys = source ? DeclaredKeywords(material) : Array.Empty<string>();
             string issue = Check(source, keys);
+            if (source && issue != null && graphResources != null) issue += graphResources.CompilerHint(source, issue);
             var settings = BridgeSettings.instance;
             var optionalTextures = settings.optionalTextures.Where(r => r != null && r.shader && r.shader == source && !string.IsNullOrEmpty(r.texture))
                 .Select(r => r.texture).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToArray();
@@ -285,6 +324,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             {
                 if (!samplers.Any(s => optionalTextures.Contains(s.name)))
                 {
+                    InspectGraph(source, material, samplers, used, label, keys, normal, passes, overrideQueue: material.rawRenderQueue);
                     ObserveSamplers(source, material, samplers, source);
                     if (used) Uses(source).kept.AddRange(MaterialVariants(source, keys, material.enableInstancing));
                     rows.Add("Original: " + label + "\n" + source.name + " [" + string.Join(" ", keys) + "]");
@@ -309,7 +349,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             {
                 if (!candidates.TryGetValue(source, out target))
                 {
-                    code = compiler.CandidateSource(source, out diff, optionalTextures, webOnly);
+                    code = compiler.CandidateSource(source, out diff, optionalTextures, webOnly, () => rendererOnly.Add(source));
                     target = code == null ? null : compiler.CreateCandidate(code);
                     candidates.Add(source, target);
                     changes.Add(source, diff);
@@ -345,6 +385,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     Problem(used, label + "\nThe Web copy still reads the optional integer texture. Review its includes or choose a fallback.", material);
                     return;
                 }
+                InspectGraph(target, material, samplers, used, label, targetKeys, normal, passes, overrideQueue: replacement.rawRenderQueue);
                 ObserveSamplers(target, replacement, samplers, convert ? source : null);
                 string change = convert ? diff : string.Join("\n", maps.Select(m => m.from + " -> " + m.to));
                 if (rule?.keywords != null)
@@ -380,6 +421,49 @@ namespace Fieldwork.WebShaderBridge.Editor
             finally { Object.DestroyImmediate(replacement); }
         }
 
+        void InspectGraph(Shader graph, Material material, IEnumerable<(string name, string kind)> samplers, bool used, string label,
+            string[] keywords, bool normal, HashSet<int> passes, bool feature = false, int overrideQueue = -1)
+        {
+            if (graphResources == null || !graph || !AssetDatabase.GetAssetPath(graph).EndsWith(".shadergraph", StringComparison.OrdinalIgnoreCase)) return;
+            HashSet<GraphCamera> cameras = null;
+            if (material && context != null) context.graphCameras.TryGetValue(material, out cameras);
+            var textures = samplers.Where(s => s.kind == "camera").Select(s => s.name).Distinct().ToArray();
+            if (textures.Length == 0) return;
+            int? SampledQueue(RenderPipelineAsset pipeline, GraphCamera cam, string texture)
+            {
+                if (!graphCompilers.TryGetValue(pipeline, out var scoped)) graphCompilers[pipeline] = scoped = new WebCompiler(true, new[] { pipeline });
+                var resources = new HashSet<(string, string)>();
+                int? earliest = null;
+                foreach (var keys in MaterialVariants(graph, keywords, material && material.enableInstancing))
+                {
+                    if (normal || feature)
+                    {
+                        resources.Clear();
+                        scoped.CheckQueue(graph, keys, out int shaderQueue, cameraRenderer: cam.renderer, observed: resources, featureDraw: feature);
+                        if (resources.Contains((texture, "camera")))
+                        {
+                            int queue = overrideQueue >= 0 ? overrideQueue : shaderQueue;
+                            if (normal && queue >= 0) earliest = earliest >= 0 ? Math.Min(earliest.Value, queue) : queue;
+                            else earliest ??= -1;
+                        }
+                    }
+                    if (passes == null || earliest.HasValue) continue;
+                    foreach (int pass in passes) scoped.Check(graph, keys, pass, cam.renderer, resources);
+                    if (resources.Contains((texture, "camera"))) earliest = -1;
+                }
+                return earliest;
+            }
+            var missing = graphResources.Check(graph, textures, cameras,
+                material && EditorUtility.IsPersistent(material) ? material : null, sampledQueue: SampledQueue).ToArray();
+            if (missing.Length == 0) return;
+            var blocking = missing.Where(f => f.blocking).Select(f => f.message).Distinct().ToArray();
+            if (blocking.Length != 0) Problem(used, label + "\n" + string.Join("\n", blocking), material);
+            notes.AddRange(missing.Where(f => !f.blocking).Select(f => f.message).Distinct());
+            if (used)
+                foreach (var f in missing)
+                    if (!graphIssues.Any(g => g.graph == f.graph && g.material == f.material && g.pipeline == f.pipeline && g.renderer == f.renderer && g.texture == f.texture && g.message == f.message)) graphIssues.Add(f);
+        }
+
         void ObserveSamplers(Shader shader, Material material, IEnumerable<(string name, string kind)> samplers, Shader editable)
         {
             if (compiler.textureLimits.TryGetValue(shader, out var limits))
@@ -387,6 +471,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     if (!notes.Contains(limit)) notes.Add(limit);
             foreach (var (name, kind) in samplers)
             {
+                if (kind == "camera") continue;
                 bool unsigned = kind[0] == 'u';
                 string type = unsigned ? "unsigned" : "signed";
                 if (shader.FindPropertyIndex(name) >= 0)
