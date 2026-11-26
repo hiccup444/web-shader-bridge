@@ -2,6 +2,8 @@
 
 Prepare materials for WebGL 2 in Unity 6.0 LTS. Open **Tools > Web Shader Bridge** and click **Prepare for Web**. The window shows which materials are ready and which need a decision.
 
+The `vertexlit-review` development branch adds a transparent Web replacement for two older particle shaders. The [focused browser and Windows checks](Verification~/Results~/VertexLit/README.md) include the candidate tarball. The installation steps below use the tagged release.
+
 ## Install
 
 Open Package Manager from Unity's **Window** menu. Choose **+ > Install package from git URL**, paste the URL below, and click **Install**.
