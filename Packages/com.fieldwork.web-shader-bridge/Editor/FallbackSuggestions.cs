@@ -19,8 +19,9 @@ namespace Fieldwork.WebShaderBridge.Editor
             string[] surface = LegacyDiffuse.IsSource(material) ? new[] { "Simple Lit", "Lit", "Unlit" } : unlit ? new[] { "Unlit", "Simple Lit", "Lit" } : new[] { "Lit", "Simple Lit", "Unlit" };
             string[] particles = unlit ? new[] { "Particles/Unlit", "Particles/Simple Lit", "Particles/Lit" } :
                 new[] { "Particles/Lit", "Particles/Simple Lit", "Particles/Unlit" };
-            return (particle ? particles.Concat(surface) : surface.Concat(particles)).Select(s => Shader.Find(Urp + s))
-                .Where(s => s && s != material.shader).ToArray();
+            var choices = (particle ? particles.Concat(surface) : surface.Concat(particles)).Select(s => Shader.Find(Urp + s));
+            if (LegacyDiffuse.IsSource(material)) choices = new[] { LegacyDiffuse.TargetShader() }.Concat(choices);
+            return choices.Where(s => s && s != material.shader).Distinct().ToArray();
         }
 
         internal static bool BuiltInMaterial(Material material)
@@ -89,26 +90,30 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (!material || !material.shader) return null;
             var current = rules.FirstOrDefault(r => r != null && r.material == material) ??
                 rules.FirstOrDefault(r => r != null && !r.material && r.shader == material.shader);
-            if (current == null || current.standardLit || current.standardParticles) return null;
+            if (current == null || current.standardLit || current.standardParticles || current.legacyDiffuse) return null;
+            if (LegacyDiffuse.CanUpgrade(material, current.fallback)) return current;
             return (StandardLit.Supports(material, current.fallback) && StandardLit.ValidMode(material)) ||
                    (StandardParticles.Supports(material, current.fallback) && StandardParticles.ValidMode(material)) ? current : null;
         }
 
         internal static FallbackRule UpgradeStandard(Material material, FallbackRule earlier)
         {
-            var rule = Suggest(material, earlier.fallback);
-            if (!rule.standardLit && !rule.standardParticles) throw new ArgumentException("Choose a supported Standard material and its corresponding URP shader.");
+            bool legacy = LegacyDiffuse.CanUpgrade(material, earlier.fallback);
+            var rule = Suggest(material, legacy ? LegacyDiffuse.TargetShader() : earlier.fallback);
+            if (legacy && !LegacyDiffuse.CanKeepOverrides(material, earlier)) throw new ArgumentException("Review the custom properties or keywords before changing this Web replacement.");
+            if (!rule.standardLit && !rule.standardParticles && !rule.legacyDiffuse) throw new ArgumentException("Choose a supported Standard material and its corresponding URP shader.");
             rule.alwaysUseOnWeb = earlier.alwaysUseOnWeb;
             foreach (var map in earlier.properties)
             {
-                if (map.to is "_Surface" or "_AlphaClip" or "_Blend" or "_BlendModePreserveSpecular" or "_Smoothness") continue;
+                if (rule.legacyDiffuse && LegacyDiffuse.Owns(map.to)) continue;
+                if (!rule.legacyDiffuse && map.to is ("_Surface" or "_AlphaClip" or "_Blend" or "_BlendModePreserveSpecular" or "_Smoothness")) continue;
                 if ((rule.standardLit && map.to == "_WorkflowMode") || (rule.standardParticles && (map.to == "_FlipbookBlending" || map.to == "_BlendOp"))) continue;
                 rule.properties.RemoveAll(m => m.to == map.to);
                 rule.properties.Add(map);
             }
             foreach (var map in earlier.keywords)
             {
-                if (map.operation == KeywordMap.Operation.Copy && map.from == map.to &&
+                if (!rule.legacyDiffuse && map.operation == KeywordMap.Operation.Copy && map.from == map.to &&
                     map.to is "_ALPHATEST_ON" or "_NORMALMAP" or "_EMISSION") continue;
                 rule.keywords.Add(map);
             }
@@ -126,6 +131,28 @@ namespace Fieldwork.WebShaderBridge.Editor
             (material.shader.name == Fade || material.shader.name == Cutout);
 
         internal static bool Supports(Material material, Shader target) => IsSource(material) && target && AssetDatabase.GetAssetPath(target) == Target;
+
+        internal static Shader TargetShader() => AssetDatabase.LoadAssetAtPath<Shader>(Target);
+
+        internal static bool CanUpgrade(Material material, Shader previous) => IsSource(material) && previous &&
+            (AssetDatabase.GetAssetPath(previous) == "Packages/com.unity.render-pipelines.universal/Shaders/Lit.shader" || Supports(material, previous));
+
+        internal static bool Owns(string property) => property is "_Surface" or "_Blend" or "_BlendModePreserveSpecular" or
+            "_AlphaClip" or "_ZWrite" or "_SrcBlend" or "_DstBlend" or "_SrcBlendAlpha" or "_DstBlendAlpha" or "_SpecularHighlights";
+
+        internal static bool CanKeepOverrides(Material material, FallbackRule previous)
+        {
+            var target = TargetShader();
+            if (!target) return false;
+            foreach (var map in previous.properties)
+            {
+                if (map == null) return false;
+                if (Owns(map.to)) continue;
+                int from = material.shader.FindPropertyIndex(map.from), to = target.FindPropertyIndex(map.to);
+                if (from < 0 || to < 0 || !MaterialBuilder.Compatible(material.shader, from, target, to)) return false;
+            }
+            return previous.keywords.All(map => map != null && target.keywordSpace.FindKeyword(map.to).isValid);
+        }
 
         internal static string Description(Material material) => material.shader.name == Cutout ?
             "Keeps the texture, tint and alpha cutoff. Check the cutout edges and lighting in the Web player." :

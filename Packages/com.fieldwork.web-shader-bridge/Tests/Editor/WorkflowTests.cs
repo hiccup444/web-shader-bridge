@@ -166,6 +166,30 @@ namespace Fieldwork.WebShaderBridge.Tests
             }
         }
 
+        [Test]
+        public void LegacyDiffuseUpgradeKeepsCompatibleOverridesAndLeavesTheEarlierRuleAlone()
+        {
+            var source = new Material(Shader.Find("Legacy Shaders/Transparent/Cutout/Diffuse"));
+            try
+            {
+                var old = new FallbackRule { shader = source.shader, fallback = Shader.Find("Universal Render Pipeline/Lit"), alwaysUseOnWeb = true };
+                old.properties.Add(new PropertyMap { from = "_Color", to = "_EmissionColor" });
+                var rules = new System.Collections.Generic.List<FallbackRule> { old };
+                Assert.AreSame(old, FallbackSuggestions.EarlierMapping(source, rules));
+                Assert.AreSame(LegacyDiffuse.TargetShader(), FallbackSuggestions.Targets(source, true)[0]);
+                var upgrade = FallbackSuggestions.UpgradeStandard(source, old);
+                Assert.IsTrue(upgrade.legacyDiffuse && upgrade.alwaysUseOnWeb);
+                Assert.AreSame(source, upgrade.material);
+                Assert.IsTrue(upgrade.properties.Exists(m => m.from == "_Color" && m.to == "_EmissionColor"));
+                Assert.IsFalse(old.legacyDiffuse);
+                old.properties.Add(new PropertyMap { from = "_Cutoff", to = "_Metallic" });
+                Assert.IsFalse(LegacyDiffuse.CanKeepOverrides(source, old));
+                Assert.Throws<ArgumentException>(() => FallbackSuggestions.UpgradeStandard(source, old));
+                Assert.AreEqual(2, old.properties.Count);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(source); }
+        }
+
         [TestCase("Legacy Shaders/Particles/VertexLit Blended", true)]
         [TestCase("Mobile/Particles/VertexLit Blended", false)]
         public void VertexLitParticleReplacementKeepsTransparencyAndTexturedEmission(string sourceName, bool emission)

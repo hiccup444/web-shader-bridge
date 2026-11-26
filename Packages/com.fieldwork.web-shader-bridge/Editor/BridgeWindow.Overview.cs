@@ -287,6 +287,21 @@ namespace Fieldwork.WebShaderBridge.Editor
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
                 EditorGUILayout.LabelField(material.name, EditorStyles.boldLabel);
+                if (LegacyDiffuse.CanUpgrade(material, current.fallback))
+                {
+                    EditorGUILayout.LabelField(LegacyDiffuse.Description(material), EditorStyles.wordWrappedLabel);
+                    if (!LegacyDiffuse.CanKeepOverrides(material, current))
+                    {
+                        EditorGUILayout.LabelField("An earlier mapping uses a property or keyword that Simple Lit cannot carry over.", EditorStyles.wordWrappedLabel);
+                        if (GUILayout.Button("Review custom mapping")) OpenRule(current.material ? null : current.shader, current.material ? material : null);
+                        return;
+                    }
+                    EditorGUILayout.LabelField("Switch the Web copy to Simple Lit and recalculate opacity, depth writes and blending.", EditorStyles.wordWrappedMiniLabel);
+                    if (!GUILayout.Button("Use Simple Lit surface settings on Web")) return;
+                    UseReplacement(material, FallbackSuggestions.UpgradeStandard(material, current));
+                    GUIUtility.ExitGUI();
+                    return;
+                }
                 EditorGUILayout.LabelField("This Web replacement uses the earlier property mapping. " +
                     (particle ? StandardParticles.Description(material) : StandardLit.Description(material)), EditorStyles.wordWrappedLabel);
                 EditorGUILayout.LabelField(particle ? "Use the source particle settings for this Web replacement." :
