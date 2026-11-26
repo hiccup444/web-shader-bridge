@@ -2,19 +2,19 @@
 
 Prepare materials for WebGL 2 in Unity 6.0 LTS. Open **Tools > Web Shader Bridge** and click **Prepare for Web**. The window shows which materials are ready and which need a decision.
 
-The `vertexlit-review` development branch adds a transparent Web replacement for two older particle shaders. The [focused browser and Windows checks](Verification~/Results~/VertexLit/README.md) include the candidate tarball. The installation steps below use the tagged release.
+This development branch adds Web replacements for stock Legacy Diffuse fade and cutout materials and the Legacy and Mobile VertexLit particle shaders. The [candidate checks](Verification~/Results~/LegacySurfaces/README.md) list the tested workflows. For the tagged release, use the [preview.4 installation guide](https://github.com/hiccup444/web-shader-bridge/tree/v0.3.0-preview.4).
 
 ## Install
 
 Open Package Manager from Unity's **Window** menu. Choose **+ > Install package from git URL**, paste the URL below, and click **Install**.
 
 ```text
-https://github.com/hiccup444/web-shader-bridge.git?path=/Packages/com.fieldwork.web-shader-bridge#v0.3.0-preview.4
+https://github.com/hiccup444/web-shader-bridge.git?path=/Packages/com.fieldwork.web-shader-bridge#legacy-surface-review
 ```
 
 To upgrade a project that used the old repository-root URL, replace the URL for `com.fieldwork.web-shader-bridge` in `Packages/manifest.json` with the one above.
 
-For a local install, choose **Install package from tarball** and select the [preview tarball](Releases~/0.3.0-preview.4/com.fieldwork.web-shader-bridge-0.3.0-preview.4.tgz). The [0.2.4 release](https://github.com/hiccup444/web-shader-bridge/tree/v0.2.4) remains available.
+For a local install, choose **Install package from tarball** and select the [development tarball](Verification~/Results~/LegacySurfaces/com.fieldwork.web-shader-bridge-0.3.0-preview.6-3b2f864ed452.tgz). The [0.2.4 release](https://github.com/hiccup444/web-shader-bridge/tree/v0.2.4) remains available.
 
 ## Try one material
 
@@ -37,11 +37,13 @@ For a Shader Graph, the report checks Unity's graph importer and the camera text
 
 A URP project with old Built-in materials can open Unity's Render Pipeline Converter from a material card. Unity's converter edits source materials across platforms. The suggested Web replacements apply in the Web player.
 
+For **Legacy Shaders/Transparent/Diffuse** and **Legacy Shaders/Transparent/Cutout/Diffuse**, choose the suggested **URP/Simple Lit** replacement. It keeps the source tint and texture layout and uses fading or a hard cutoff as appropriate. If an older replacement made the material opaque, open **Upgrade earlier material replacements** and review the proposed surface settings. An incompatible custom mapping stays available for manual editing.
+
 For Built-in Standard and Standard (Specular setup), the URP/Lit preview shows how the Web material will handle opacity, highlights and smoothness. It carries over Opaque, Cutout, Fade and Transparent modes, gloss maps, alpha cutoff and custom render queues. A detail map using UV1 needs a custom fallback to keep its coordinates. If you previously accepted a Standard replacement, use **Use Standard surface settings on Web** to upgrade that material. The upgrade recalculates surface state from the Standard material and keeps other property mappings and explicit keyword overrides.
 
 ![Unity material review showing the proposed URP/Lit properties for Courtyard Glass](Releases~/0.3.0-preview.1/Material-review.png)
 
-For Built-in **Particles/Standard Unlit** and **Particles/Standard Surface**, review the matching URP particle shader. The replacement carries over the blend mode, flipbook blending, emission toggle and custom render queue. For soft edges, enable the camera depth texture on the affected Web quality. For distortion, enable the opaque texture. Choose **Use particle settings on Web** to update an earlier replacement. If your effect relies on material UV tiling or a Multiply camera fade, review it in the player before keeping the replacement. The stock Legacy and Mobile **VertexLit Blended** shaders need a replacement in URP. Choose a custom fallback shader with alpha blending and matching emission. The generic Lit suggestion in this release starts opaque. The [particle comparison results](Releases~/0.3.0-preview.4/Verification.md) list which older particle shaders can keep their originals.
+For Built-in **Particles/Standard Unlit** and **Particles/Standard Surface**, review the matching URP particle shader. The replacement carries over the blend mode, flipbook blending, emission toggle and custom render queue. For soft edges, enable the camera depth texture on the affected Web quality. For distortion, enable the opaque texture. Choose **Use particle settings on Web** to update an earlier replacement. If your effect relies on material UV tiling or a Multiply camera fade, review it in the player before keeping the replacement. For the stock Legacy and Mobile **VertexLit Blended** shaders, the first particle suggestion keeps alpha blending, two-sided rendering and textured emission. Review compositing and lighting in your player. The [particle comparison results](Releases~/0.3.0-preview.4/Verification.md) list which older particle shaders can keep their originals.
 
 **Advanced options** contains Scan, Preview, Apply, dynamic roots and reusable rules. **Compiler details** contains the full report. Commit `ProjectSettings/WebShaderBridge.asset` and the generated assets under `Assets/WebShaderBridge` after accepting project changes. The last project report is in `Library/WebShaderBridge/audit.txt`.
 
