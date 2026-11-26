@@ -7,18 +7,18 @@ Prepare materials for WebGL 2 in Unity 6.0 LTS. Open **Tools > Web Shader Bridge
 Open Package Manager from Unity's **Window** menu. Choose **+ > Install package from git URL**, paste the URL below, and click **Install**.
 
 ```text
-https://github.com/hiccup444/web-shader-bridge.git?path=/Packages/com.fieldwork.web-shader-bridge#v0.3.0-preview.3
+https://github.com/hiccup444/web-shader-bridge.git?path=/Packages/com.fieldwork.web-shader-bridge#v0.3.0-preview.4
 ```
 
 To upgrade a project that used the old repository-root URL, replace the URL for `com.fieldwork.web-shader-bridge` in `Packages/manifest.json` with the one above.
 
-For a local install, choose **Install package from tarball** and select the [preview tarball](Releases~/0.3.0-preview.3/com.fieldwork.web-shader-bridge-0.3.0-preview.3.tgz). The [0.2.4 release](https://github.com/hiccup444/web-shader-bridge/tree/v0.2.4) remains available.
+For a local install, choose **Install package from tarball** and select the [preview tarball](Releases~/0.3.0-preview.4/com.fieldwork.web-shader-bridge-0.3.0-preview.4.tgz). The [0.2.4 release](https://github.com/hiccup444/web-shader-bridge/tree/v0.2.4) remains available.
 
 ## Prepare a project
 
 1. Install **Web Build Support** in Unity Hub. In **File > Build Profiles**, switch to **Web** and add your scenes.
 2. Open **Tools > Web Shader Bridge** and click **Prepare for Web**. The window checks the materials used in the build. It saves verified copies automatically when the only edit lets the original shader compile for Web.
-3. If a material needs attention, click its name to find it in the project. In URP, **Review URP/Lit replacement...** shows proposed properties and keywords. Choose Lit, Simple Lit, Unlit or a particle shader and click **Use ... on Web** to accept the change for that material. Target reductions and other changes to a shader's behavior appear under **Review changes to appearance**.
+3. If a material needs attention, click its name to find it in the project. Open the suggested replacement to see which material properties it will carry across. Choose **Use ... on Web** if the proposed appearance works for your project. Target reductions and other changes to a shader's behavior appear under **Review changes to appearance**.
 4. When the window shows **Ready to build**, open **Build Profiles** and use **Build** or **Build and Run**. Test transitions, lighting and transparency in your player.
 
 **Rendering settings** lists unsupported effects and known browser problems above optional speedups. For DBuffer decals, choose **Use Screen Space decals** on the Web quality that needs them. With Forward+ and additional light shadows on the same renderer and pipeline, affected Windows Chrome versions can freeze or draw lit objects incorrectly. Choose **Use Forward** to keep shadows, or **Turn off additional light shadows** to keep Forward+. Missing camera textures that block a draw appear under **Required for this build**. HDR, MSAA and bloom appear under **Optional speedups**. [Unity issue UUM-79248](https://issuetracker.unity.com/issues/22047) and [Unity issue UUM-111609](https://issuetracker.unity3d.com/issues/urp-slash-lit-and-urp-slash-simple-lit-and-shaders-based-on-these-do-not-render-in-webgl-player).
@@ -33,9 +33,11 @@ For Built-in Standard and Standard (Specular setup), the URP/Lit preview shows h
 
 ![Unity material review showing the proposed URP/Lit properties for Courtyard Glass](Releases~/0.3.0-preview.1/Material-review.png)
 
+For Built-in **Particles/Standard Unlit** and **Particles/Standard Surface**, review the matching URP particle shader. The replacement carries over the blend mode, flipbook blending, emission toggle and custom render queue. For soft edges, enable the camera depth texture on the affected Web quality. For distortion, enable the opaque texture. Choose **Use particle settings on Web** to update an earlier replacement. If your effect relies on material UV tiling or a Multiply camera fade, review it in the player before keeping the replacement. The stock Legacy and Mobile **VertexLit Blended** shaders need a replacement in URP. Choose a custom fallback shader with alpha blending and matching emission. The generic Lit suggestion in this release starts opaque. The [particle comparison results](Releases~/0.3.0-preview.4/Verification.md) list which older particle shaders can keep their originals.
+
 ## Try one shader
 
-Right-click a shader, Shader Graph or material and choose **Web Shader Bridge > Preview for WebGL 2**. **Draw as** selects a mesh or sprite, a URP decal projector, or a numbered renderer feature pass. A stock URP decal opens in projector mode. A proposed source edit can be saved as a separate shader with **Save Web shader copy**. Choose **Preview project** to check the build.
+Right-click a shader, Shader Graph or material and choose **Web Shader Bridge > Preview for WebGL 2**. For a particle effect, choose **Particle system** under **Draw as**. Particle shaders open in this mode automatically. Other choices include mesh or sprite, URP decal projector and renderer feature pass. A stock URP decal opens in projector mode. A proposed source edit can be saved as a separate shader with **Save Web shader copy**. Choose **Preview project** to check the build.
 
 **Advanced options** contains Scan, Preview, Apply, dynamic roots and reusable rules. **Compiler details** contains the full report. Commit `ProjectSettings/WebShaderBridge.asset` and the generated assets under `Assets/WebShaderBridge` after accepting project changes. The last project report is in `Library/WebShaderBridge/audit.txt`.
 
@@ -96,6 +98,6 @@ The left card is green and keeps its original shader. The blue center card uses 
 
 ## Tests
 
-Add `com.fieldwork.web-shader-bridge` to the project's `testables` array in `Packages/manifest.json`. Install Unity Test Framework, switch to Web, and run **Fieldwork.WebShaderBridge.Editor.Tests** in Edit Mode. For release testing from a repository checkout, see the [verification fixtures](Verification~/README.md).
+Add `com.fieldwork.web-shader-bridge` to the project's `testables` array in `Packages/manifest.json`. Install Unity Test Framework, switch to Web, and run **Fieldwork.WebShaderBridge.Editor.Tests** in Edit Mode. Unity installs the C# package from `Packages/com.fieldwork.web-shader-bridge`. The repository's Python and Node scripts run the release builds and browser checks. See the [verification fixtures](Verification~/README.md).
 
-See the [preview 3 verification report](Releases~/0.3.0-preview.3/Verification.md), [preview 2 verification report](Releases~/0.3.0-preview.2/Verification.md), [0.2.4 verification report](Releases~/0.2.4/Verification.md) and [compatibility notes](Packages/com.fieldwork.web-shader-bridge/Documentation~/Compatibility.md).
+See the [preview 4 verification report](Releases~/0.3.0-preview.4/Verification.md), [preview 3 verification report](Releases~/0.3.0-preview.3/Verification.md), [preview 2 verification report](Releases~/0.3.0-preview.2/Verification.md), [0.2.4 verification report](Releases~/0.2.4/Verification.md) and [compatibility notes](Packages/com.fieldwork.web-shader-bridge/Documentation~/Compatibility.md).

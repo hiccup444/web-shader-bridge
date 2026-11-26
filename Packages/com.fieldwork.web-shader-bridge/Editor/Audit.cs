@@ -110,6 +110,12 @@ namespace Fieldwork.WebShaderBridge.Editor
                     pass.HasValue ? new HashSet<int> { pass.Value } : null, false);
                 return audit;
             }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                audit.Problem(true, AssetDatabase.GetAssetPath(asset) + "\n" + ex.Message, material);
+                return audit;
+            }
             finally
             {
                 audit.ReleaseCandidates();
@@ -173,7 +179,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     else Problem(used, use + "\nImplement a CPU or raster alternative, guard the dispatch, then register it under Guarded Compute.");
                 }
                 if (type != typeof(Material) && type != typeof(GameObject) && !path.EndsWith(".asset", StringComparison.OrdinalIgnoreCase)) continue;
-                foreach (var material in AssetDatabase.LoadAllAssetsAtPath(path).OfType<Material>())
+                foreach (var material in inventory.MaterialsAt(path))
                 {
                     if (!inventory.IncludesMaterial(path, material)) continue;
                     if (used) covered.Add(material.shader);
@@ -413,7 +419,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             }
             var maps = rule?.properties ?? new List<PropertyMap>();
             graphResources?.Inspect(target, notes);
-            var replacement = compiler.BuildMaterial(material, target, maps, rule?.keywords, convert, rule?.standardLit == true);
+            var replacement = compiler.BuildMaterial(material, target, maps, rule?.keywords, convert, rule?.standardLit == true, rule?.standardParticles == true);
             try
             {
                 var targetKeys = DeclaredKeywords(replacement);
@@ -469,6 +475,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     optionalTextures = convert && optionalTextures.Length > 0 ? optionalTextures : null,
                     properties = maps,
                     standardLit = rule?.standardLit == true,
+                    standardParticles = rule?.standardParticles == true,
                     keywords = rule?.keywords,
                     inputHash = Recipe.Hash(
                         inputs.Fingerprint(source) + "|" + inputs.Fingerprint(shader) + "|" +

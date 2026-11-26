@@ -47,6 +47,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         public bool urp;
         public bool webOnly;
         public bool standardLit;
+        public bool standardParticles;
         public string[] optionalTextures;
         public string inputHash;
         public List<PropertyMap> properties;

@@ -80,6 +80,30 @@ From the repository root, archive the committed package directory. Use the versi
 git archive --format=tar.gz --prefix=package/ --output=com.fieldwork.web-shader-bridge-0.2.4.tgz HEAD:Packages/com.fieldwork.web-shader-bridge
 ```
 
+## Standard particle materials
+
+Choose a short empty project path on Windows, such as `C:\qa\particles`. The fixture prepares its own URP project. It installs the supplied tarball, builds a Web player and checks each replacement against a stock URP material in Chrome and Firefox. The original shader comparison uses the same input materials and builds two independent players without the bridge installed.
+
+```text
+python particles.py --editor <Unity.exe> --package <release.tgz> --project <particle-project>
+python particle-originals.py --editor <Unity.exe> --inputs <particle-project> --project <empty-directory>
+python particles.py --editor <Unity.exe> --package <release.tgz> --color-space Linear --project <empty-linear-project>
+```
+
+To check the Project window command in an existing fixture project on the Web target, execute `Fieldwork.WebShaderBridge.Verification.ParticleMenu.Check`. It opens the real asset menu on four selections and checks that previews leave the saved approvals intact.
+
+The first run writes `particles.json` and `particle-states.tsv`. The original shader run writes `native-particles.tsv` and the rendered images for each input.
+
+## Legacy particle shaders
+
+Use a particle comparison project as input. Download the Built-in shaders zip for Unity 6000.0.65f1 and give the runner a short empty directory. [Unity shader source archive](https://download.unity3d.com/download_unity/a18e2220bd50/builtin_shaders-6000.0.65f1.zip)
+
+```text
+python legacy-particles.py --editor <Unity.exe> --inputs <particle-project> --package <release.tgz> --builtin-sources <unity-shaders.zip> --project <empty-directory>
+```
+
+The fixture draws 14 Legacy and Mobile shaders in a native URP Web player, runs the bridge audit and rebuilds the admitted materials. Both players check the active pipeline and a stock URP reference. `legacy-results.json` records the source, audit decision and pixel difference for each default material setup.
+
 ## Material window and Shader Graph
 
 Run the stock Shader Graph cases against a release tarball in an empty project. Use a short project path on Windows.
