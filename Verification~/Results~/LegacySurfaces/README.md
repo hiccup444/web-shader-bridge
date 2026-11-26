@@ -31,6 +31,10 @@ A fresh Unity 6000.0.65f1 project installed the documented development Git URL a
 
 Unity 6000.3.17f1 / URP 17.3.0 also ran the two VertexLit particle replacements on this final tarball. Both browsers matched the URP references, and its Windows player kept both original shaders and queues.
 
+The same 117 named package Edit Mode cases also passed in Unity 6000.3.17f1 with URP 17.3.0.
+
+The project window upgrade and manual-review checks also passed in the freshly installed URP project.
+
 The Built-in sample then completed an incremental Web rebuild and a Windows build. Its Direct3D 11 player confirmed the original materials.
 
 The Unity project window opened through the Tools menu and listed both older rules. Preview kept the saved rule and plan bytes intact. The same handler as the upgrade button applied the safe fade mapping, while the cutout's conflicting keyword stayed in manual review.
