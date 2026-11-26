@@ -20,9 +20,13 @@ namespace Fieldwork.WebShaderBridge.Editor
         internal readonly HashSet<string> used = new HashSet<string>(StringComparer.Ordinal);
         internal readonly Dictionary<Material, HashSet<GraphCamera>> graphCameras = new Dictionary<Material, HashSet<GraphCamera>>();
         internal readonly HashSet<Material> normalDraws = new HashSet<Material>();
+        internal readonly Dictionary<Material, HashSet<GraphCamera>> projectors = new Dictionary<Material, HashSet<GraphCamera>>();
         internal readonly HashSet<Material> particles = new HashSet<Material>();
         internal readonly Dictionary<Material, HashSet<int>> featurePasses = new Dictionary<Material, HashSet<int>>();
         internal readonly Dictionary<Shader, HashSet<int>> shaderPasses = new Dictionary<Shader, HashSet<int>>();
+        internal readonly HashSet<GraphCamera> sceneCameras = new HashSet<GraphCamera>();
+        internal readonly Dictionary<(RenderPipelineAsset pipeline, Object renderer, Object target), HashSet<(int pass, int renderEvent)>> rendererPasses =
+            new Dictionary<(RenderPipelineAsset, Object, Object), HashSet<(int, int)>>();
         internal readonly HashSet<Shader> featureShaders = new HashSet<Shader>();
         internal readonly HashSet<string> directShaders = new HashSet<string>(StringComparer.Ordinal);
         internal readonly Dictionary<Material, HashSet<int>> cameraRenderers = new Dictionary<Material, HashSet<int>>();
@@ -131,6 +135,13 @@ namespace Fieldwork.WebShaderBridge.Editor
                     if (!feature) continue;
                     using var settings = new SerializedObject(feature);
                     if (settings.FindProperty("m_Active")?.boolValue == false) continue;
+                    void RecordPass(Object target, int pass)
+                    {
+                        var key = (pipeline, renderer, target);
+                        if (!rendererPasses.TryGetValue(key, out var set)) rendererPasses[key] = set = new HashSet<(int, int)>();
+                        var injection = settings.FindProperty("injectionPoint") ?? settings.FindProperty("settings.Event");
+                        set.Add((pass, injection?.intValue ?? -1));
+                    }
                     string materialField, passField;
                     switch (feature.GetType().FullName)
                     {
@@ -145,6 +156,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                                 if (pass == null) continue;
                                 if (!shaderPasses.TryGetValue(shader, out var indices)) shaderPasses[shader] = indices = new HashSet<int>();
                                 indices.Add(pass.intValue);
+                                RecordPass(shader, pass.intValue);
                                 Record(AssetDatabase.GetAssetPath(shader), "Render Objects shader override in " + AssetDatabase.GetAssetPath(renderer), true);
                             }
                             if (mode != 1) continue;
@@ -157,6 +169,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     SettingMaterial(material, owner, false);
                     if (!featurePasses.TryGetValue(material, out var passes)) featurePasses.Add(material, passes = new HashSet<int>());
                     passes.Add(index.intValue);
+                    RecordPass(material, index.intValue);
                 }
             }
         }
@@ -179,11 +192,25 @@ namespace Fieldwork.WebShaderBridge.Editor
             }
         }
 
+        void CollectProjector(MonoBehaviour component, IEnumerable<GraphCamera> cameras)
+        {
+            if (!component || component.GetType().FullName != "UnityEngine.Rendering.Universal.DecalProjector") return;
+            using var data = new SerializedObject(component);
+            if (!(data.FindProperty("m_Material")?.objectReferenceValue is Material material)) return;
+            if (!projectors.TryGetValue(material, out var draws)) projectors[material] = draws = new HashSet<GraphCamera>();
+            if (cameras == null) draws.Add(GraphCamera.Default);
+            else draws.UnionWith(cameras);
+        }
+
         void CollectPrefabDraws(string path)
         {
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             if (!prefab) return;
-            foreach (var component in prefab.GetComponentsInChildren<MonoBehaviour>(true)) CollectPrefabReferences(component);
+            foreach (var component in prefab.GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                CollectPrefabReferences(component);
+                CollectProjector(component, null);
+            }
             var renderers = prefab.GetComponentsInChildren<Renderer>(true);
             skinned |= renderers.Any(r => r is SkinnedMeshRenderer);
             foreach (var renderer in renderers)
@@ -206,8 +233,6 @@ namespace Fieldwork.WebShaderBridge.Editor
             try
             {
                 var roots = scene.GetRootGameObjects();
-                foreach (var root in roots)
-                    foreach (var component in root.GetComponentsInChildren<MonoBehaviour>(true)) CollectPrefabReferences(component);
                 var cameras = new List<(int mask, int renderer, GraphCamera input)>();
                 foreach (var cam in roots.SelectMany(r => r.GetComponentsInChildren<Camera>(false)).Where(c => c.enabled))
                 {
@@ -226,6 +251,13 @@ namespace Fieldwork.WebShaderBridge.Editor
                     }
                     input.renderer = index;
                     cameras.Add((cam.cullingMask, index, input));
+                    sceneCameras.Add(input);
+                }
+                foreach (var component in roots.SelectMany(r => r.GetComponentsInChildren<MonoBehaviour>(true)))
+                {
+                    CollectPrefabReferences(component);
+                    if (component) CollectProjector(component, cameras.Count == 0 ? null :
+                        cameras.Where(c => (c.mask & (1 << component.gameObject.layer)) != 0).Select(c => c.input));
                 }
                 foreach (var renderer in roots.SelectMany(r => r.GetComponentsInChildren<Renderer>(true)))
                 {
@@ -280,6 +312,15 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (!profile || EditorUserBuildSettings.activeBuildTarget != BuildTarget.WebGL) return null;
             return AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GetAssetPath(profile))
                 .FirstOrDefault(asset => asset && asset.GetType().Name == name);
+        }
+
+        internal static Object RendererData(SerializedObject pipeline, int requested, out int index)
+        {
+            var list = pipeline.FindProperty("m_RendererDataList");
+            index = requested;
+            if (list == null || index < 0 || index >= list.arraySize || !list.GetArrayElementAtIndex(index).objectReferenceValue)
+                index = pipeline.FindProperty("m_DefaultRendererIndex")?.intValue ?? 0;
+            return list != null && index >= 0 && index < list.arraySize ? list.GetArrayElementAtIndex(index).objectReferenceValue : null;
         }
 
         internal static int[] WebLevels()
@@ -390,7 +431,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 index++;
                 var asset = AssetDatabase.LoadMainAssetAtPath(root.Key);
                 if (!asset) { result.errors.Add("Missing build root " + root.Key); continue; }
-                if (root.Value && (multipleRenderers || result.featurePasses.Count > 0))
+                if (root.Value && (result.urp || result.featurePasses.Count > 0))
                 {
                     if (asset is GameObject) result.referencedPrefabs.Add(root.Key);
                     if (asset is ScriptableObject) result.CollectPrefabReferences(asset);

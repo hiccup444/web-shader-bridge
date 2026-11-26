@@ -435,10 +435,12 @@ ENDCG
                 var kept = Audit.PreviewAsset(material);
                 Assert.IsEmpty(kept.errors, kept.Text);
                 StringAssert.StartsWith("Original:", kept.rows.Single());
+                StringAssert.Contains("original shader " + Shader.name, kept.selectedResult);
                 rule.alwaysUseOnWeb = true;
                 var manual = Audit.PreviewAsset(material);
                 Assert.IsEmpty(manual.errors, manual.Text);
                 StringAssert.StartsWith("Fallback:", manual.rows.Single());
+                StringAssert.Contains("Web fallback for this material is " + rule.fallback.name, manual.selectedResult);
                 Assert.AreEqual(Shader, material.shader);
             }
             finally { rules.Remove(rule); }

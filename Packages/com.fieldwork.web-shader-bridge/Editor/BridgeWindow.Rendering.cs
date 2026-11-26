@@ -17,6 +17,11 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (audit.errors.Any(e => e.Contains("HDRenderPipeline")) && GUILayout.Button("Open Unity's HDRP to URP guide"))
                 Application.OpenURL(UrpSettings.MigrationGuide);
             if (!string.IsNullOrEmpty(settingMessage)) EditorGUILayout.HelpBox(settingMessage, MessageType.Warning);
+            var incompatible = audit.qualityFindings.Where(f => f.webIncompatible).ToArray();
+            if (incompatible.Length != 0) EditorGUILayout.LabelField("Effects unavailable on WebGL 2", EditorStyles.boldLabel);
+            foreach (var item in incompatible) DrawFinding(item);
+            if (audit.projectorSetup.Count > 0) EditorGUILayout.LabelField("Projector visibility", EditorStyles.boldLabel);
+            foreach (string setup in audit.projectorSetup.OrderBy(s => s)) EditorGUILayout.LabelField(setup, EditorStyles.wordWrappedLabel);
             var risks = audit.qualityFindings.Where(f => f.issueUrl != null).ToArray();
             if (risks.Length != 0) EditorGUILayout.LabelField("Likely to break on affected browsers", EditorStyles.boldLabel);
             foreach (var item in risks) DrawFinding(item);
@@ -24,13 +29,13 @@ namespace Fieldwork.WebShaderBridge.Editor
             DrawGraphIssues(audit.graphIssues.Where(i => i.blocking));
             if (audit.graphIssues.Any(i => !i.blocking)) EditorGUILayout.LabelField("Check these camera draws", EditorStyles.boldLabel);
             DrawGraphIssues(audit.graphIssues.Where(i => !i.blocking));
-            var options = audit.qualityFindings.Where(f => f.issueUrl == null).ToArray();
+            var options = audit.qualityFindings.Where(f => f.issueUrl == null && !f.webIncompatible).ToArray();
             if (options.Length != 0)
             {
                 showOptions = EditorGUILayout.Foldout(showOptions, "Optional speedups (" + options.Length + ")", true);
                 if (showOptions) foreach (var item in options) DrawFinding(item);
             }
-            else if (risks.Length == 0 && audit.graphIssues.Count == 0 && !inspected)
+            else if (incompatible.Length == 0 && risks.Length == 0 && audit.projectorSetup.Count == 0 && audit.graphIssues.Count == 0 && !inspected)
                 EditorGUILayout.LabelField("No rendering settings need review.", EditorStyles.wordWrappedLabel);
         }
 

@@ -54,7 +54,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                                 EditorGUILayout.HelpBox("Ready to build. Your Web material plan is up to date.", MessageType.Info);
                                 if (GUILayout.Button("Open Build Profiles")) EditorApplication.ExecuteMenuItem("File/Build Profiles");
                             }
-                            int risks = review.qualityFindings.Count(f => f.issueUrl != null);
+                            int risks = review.qualityFindings.Count(f => f.issueUrl != null || f.webIncompatible);
                             section = GUILayout.Toolbar(section, new[] { "Materials", risks == 0 ? "Rendering settings" : "Rendering settings (" + risks + " at risk)" });
                             EditorGUILayout.Space();
                             if (section == 0)
@@ -74,9 +74,9 @@ namespace Fieldwork.WebShaderBridge.Editor
                     EditorGUILayout.HelpBox(report.Split('\n')[0], MessageType.Info);
                 if (assetReview != null)
                 {
-                    if (assetReview.errors.Count == 0)
-                        EditorGUILayout.HelpBox(assetReview.selectedCode == null ? "The selected shader or material can run on Web." :
-                            "A verified Web shader copy is available.", MessageType.Info);
+                    if (assetReview.errors.Count == 0 && assetReview.selectedResult != null)
+                        EditorGUILayout.HelpBox(assetReview.selectedResult, MessageType.Info);
+                    foreach (string setup in assetReview.projectorSetup.OrderBy(s => s)) EditorGUILayout.HelpBox(setup, MessageType.Info);
                     if (assetReview.errors.Count != 0)
                     {
                         string issue = assetReview.errors[0];
@@ -192,7 +192,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     {
                         if (GUILayout.Button("Review the missing camera texture")) section = 1;
                     }
-                    else if (review.IsUrp && material.shader) DrawSuggestion(material);
+                    else if (review.IsUrp && material.shader && !review.ProjectorDraw(material)) DrawSuggestion(material);
                     if (GUILayout.Button("Edit fallback rule", EditorStyles.linkLabel)) { advanced = true; OpenRule(null, material); }
                     if (material.shader && materials.Count(m => m.shader == material.shader) > 1 && GUILayout.Button("Edit shared shader rule", EditorStyles.linkLabel))
                         OpenRule(material.shader, null);
@@ -210,6 +210,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         static string MaterialReason(string problem)
         {
             if (string.IsNullOrEmpty(problem)) return "This material needs a Web replacement.";
+            if (problem.Contains("DecalScreenSpaceProjector")) return "This projector needs a URP decal material with a Screen Space projector pass.";
             if (problem.Contains("GrabPass")) return "This shader reads the screen with GrabPass. URP needs a scene-color effect or a replacement.";
             if (problem.Contains("geometry or tessellation")) return "This shader creates geometry on the GPU. WebGL 2 needs a mesh or a raster replacement.";
             if (problem.IndexOf("open include", StringComparison.OrdinalIgnoreCase) >= 0) return "A shader include is missing. Restore the file or choose a Web replacement.";

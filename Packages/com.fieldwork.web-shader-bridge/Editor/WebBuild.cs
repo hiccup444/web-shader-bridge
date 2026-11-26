@@ -91,7 +91,7 @@ namespace Fieldwork.WebShaderBridge.Editor
 
     internal sealed class ProgramUses
     {
-        internal bool preserveOriginals;
+        internal bool preserveOriginals, projector;
         internal readonly Dictionary<PassType, List<string[]>> collection = new Dictionary<PassType, List<string[]>>();
         public readonly List<string[]> kept = new List<string[]>();
         public readonly List<string[]> replaced = new List<string[]>();
@@ -102,6 +102,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             collection.TryGetValue(snippet.passType, out var requested);
             var protectedKeys = requested == null ? kept : kept.Concat(requested).ToList();
             var observed = new HashSet<string>(protectedKeys.Concat(replaced).SelectMany(keys => keys));
+            if (projector) observed.ExceptWith(new[] { "_DECAL_NORMAL_BLEND_LOW", "_DECAL_NORMAL_BLEND_MEDIUM", "_DECAL_NORMAL_BLEND_HIGH" });
             var passKeys = protectedKeys.Count == 0 ? Array.Empty<LocalKeyword>() :
                 ShaderUtil.GetPassKeywords(shader, snippet.pass).Where(k => observed.Contains(k.name)).ToArray();
             string Signature(string[] keys) => string.Join(" ", passKeys.Where(k => keys.Contains(k.name)).Select(k => k.name));

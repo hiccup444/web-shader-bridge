@@ -23,6 +23,51 @@ namespace Fieldwork.WebShaderBridge.Tests
         [TearDown]
         public void TearDown() => AssetDatabase.DeleteAsset(directory);
 
+        [TestCase("DecalScreenSpaceProjector", "DecalScreenSpaceProjector", true)]
+        [TestCase("DecalScreenSpaceProjector", "UniversalForward", false)]
+        [TestCase("DecalScreenSpaceMesh", "DecalScreenSpaceProjector", false)]
+        public void ProjectorRequiresTheNamedAndTaggedPass(string pass, string mode, bool accepted)
+        {
+            string path = directory + "/Projector.shader";
+            File.WriteAllText(path, "Shader \"Hidden/WebShaderBridge/ProjectorPass\" { SubShader { Tags { \"RenderPipeline\"=\"UniversalPipeline\" } " +
+                "Pass { Name \"" + pass + "\" Tags { \"LightMode\"=\"" + mode + "\" } HLSLPROGRAM\n" +
+                "#pragma vertex v\n#pragma fragment f\nfloat4 v(float4 p:POSITION):SV_POSITION{return p;} float4 f():SV_Target{return 1;}\nENDHLSL\n} } }");
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            var shader = AssetDatabase.LoadAssetAtPath<Shader>(path);
+            using var compiler = new WebCompiler(true, Array.Empty<UnityEngine.Rendering.RenderPipelineAsset>());
+            string issue = compiler.Check(shader, Array.Empty<string>(), projector: true);
+            if (accepted)
+            {
+                Assert.IsNull(issue);
+                Assert.IsNotNull(compiler.Check(shader, Array.Empty<string>()));
+            }
+            else StringAssert.Contains("DecalScreenSpaceProjector", issue);
+        }
+
+#if FIELDWORK_TEST_URP
+        [Test]
+        public void ReadyMeshDoesNotHideAnEarlyFeatureReadingSceneColor()
+        {
+            var pipeline = Inventory.WebPipelines().FirstOrDefault();
+            if (!pipeline || pipeline.GetType().Name != "UniversalRenderPipelineAsset") Assert.Ignore("Requires the URP fixture.");
+            var graph = Import("");
+            var camera = GraphCamera.Default;
+            camera.color = 1;
+            var inputs = new GraphResources(new[] { pipeline });
+            var ready = new GraphDraw(3000);
+            var early = new GraphDraw(-1, 250);
+            foreach (var draws in new[] { new[] { ready, early }, new[] { early, ready } })
+            {
+                var issue = inputs.Check(graph, new[] { GraphResources.Color }, new[] { camera }, sampledDraws: (p, c, t) => draws).Single();
+                Assert.IsTrue(issue.blocking);
+                StringAssert.Contains("renderer feature draws before", issue.message);
+            }
+            Assert.IsEmpty(inputs.Check(graph, new[] { GraphResources.Color }, new[] { camera },
+                sampledDraws: (p, c, t) => new[] { ready, new GraphDraw(-1, GraphDraw.BeforeTransparents) }));
+        }
+
+#endif
+
         Shader Import(string pragmas, string properties = "")
         {
             string path = directory + "/Test.shader";

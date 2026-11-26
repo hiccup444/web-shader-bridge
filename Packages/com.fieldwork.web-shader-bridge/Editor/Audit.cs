@@ -16,6 +16,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         public readonly List<string> notes = new List<string>();
         public readonly List<string> rows = new List<string>();
         internal bool IsUrp => urp;
+        internal bool ProjectorDraw(Material material) => context != null && context.projectors.ContainsKey(material);
         internal bool ParticleDraw(Material material) => context != null && context.particles.Contains(material);
         internal readonly HashSet<Material> buildMaterials = new HashSet<Material>();
         internal readonly Dictionary<Material, string> problems = new Dictionary<Material, string>();
@@ -30,9 +31,12 @@ namespace Fieldwork.WebShaderBridge.Editor
         readonly Dictionary<RenderPipelineAsset, WebCompiler> graphCompilers = new Dictionary<RenderPipelineAsset, WebCompiler>();
         Inventory context;
         internal readonly List<GraphIssue> graphIssues = new List<GraphIssue>();
+        internal readonly HashSet<string> projectorSetup = new HashSet<string>();
         internal readonly List<string> effectNotes = new List<string>();
         internal readonly List<UrpFinding> qualityFindings = new List<UrpFinding>();
         internal readonly HashSet<Shader> rendererOnly = new HashSet<Shader>();
+        internal bool selectedProjector;
+        internal string selectedResult;
         internal string selectedCode;
         internal string selectedFingerprint;
         internal readonly HashSet<(Shader shader, string texture)> integerOptions = new HashSet<(Shader, string)>();
@@ -80,7 +84,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (EditorUtility.DisplayCancelableProgressBar("Web Shader Bridge", label, amount)) throw new OperationCanceledException();
         }
 
-        internal static Audit PreviewAsset(Object asset, int? pass = null, bool interactive = false)
+        internal static Audit PreviewAsset(Object asset, int? pass = null, bool interactive = false, bool projector = false)
         {
             var audit = new Audit();
             var environment = Inventory.Environment(out var pipelines);
@@ -95,7 +99,14 @@ namespace Fieldwork.WebShaderBridge.Editor
                 audit.urp = environment.urp;
                 audit.compiler = new WebCompiler(audit.urp, pipelines, interactive ? ShowProgress : (Action<string, float>)null);
                 if (audit.urp) audit.graphResources = new GraphResources(pipelines);
-                audit.InspectMaterial(material, AssetDatabase.GetAssetPath(asset), true, true, !pass.HasValue,
+                if (projector)
+                {
+                    if (!audit.urp) { audit.errors.Add("URP decal projectors need a Universal Render Pipeline asset for Web."); return audit; }
+                    audit.selectedProjector = true;
+                    audit.context = environment;
+                    environment.projectors[material] = new HashSet<GraphCamera> { GraphCamera.Default };
+                }
+                audit.InspectMaterial(material, AssetDatabase.GetAssetPath(asset), true, true, !pass.HasValue && !projector,
                     pass.HasValue ? new HashSet<int> { pass.Value } : null, false);
                 return audit;
             }
@@ -169,7 +180,9 @@ namespace Fieldwork.WebShaderBridge.Editor
                     string label = (used ? "" : "Prefab only: ") + path + " (" + material.name + ")\nUsed by " + string.Join(", ", item.Value);
                     inventory.featurePasses.TryGetValue(material, out var passes);
                     inventory.cameraRenderers.TryGetValue(material, out var cameras);
-                    try { InspectMaterial(material, label, used, preview, passes == null || inventory.normalDraws.Contains(material), passes, cameras: cameras); }
+                    bool projector = urp && inventory.projectors.ContainsKey(material);
+                    bool normal = inventory.normalDraws.Contains(material) || passes == null && !projector;
+                    try { InspectMaterial(material, label, used, preview, normal, passes, cameras: cameras); }
                     catch (OperationCanceledException) { throw; }
                     catch (Exception ex) { Problem(used, label + "\n" + ex.Message, material); }
                 }
@@ -190,21 +203,24 @@ namespace Fieldwork.WebShaderBridge.Editor
                 }
                 var samplers = new HashSet<(string, string)>();
                 var issues = new List<string>();
-                if (direct || !feature && overridePasses == null) issues.Add(compiler.Check(shader, Array.Empty<string>(), observed: samplers));
+                var selectedFallbacks = new HashSet<string>();
+                if (direct || !feature && overridePasses == null) issues.Add(compiler.Check(shader, Array.Empty<string>(), observed: samplers, selectedFallbacks: selectedFallbacks));
                 if (feature)
                 {
-                    issues.Add(compiler.Check(shader, Array.Empty<string>(), observed: samplers, featureDraw: true));
+                    issues.Add(compiler.Check(shader, Array.Empty<string>(), observed: samplers, selectedFallbacks: selectedFallbacks, featureDraw: true));
                     notes.Add(path + ": a custom renderer feature references this shader. Verify its runtime pass and keyword selections in the player.");
                 }
                 if (overridePasses != null)
-                    foreach (int passIndex in overridePasses.OrderBy(i => i))
-                        issues.Add(compiler.Check(shader, Array.Empty<string>(), passIndex, observed: samplers));
+                    foreach (var draw in inventory.rendererPasses.Where(d => d.Key.target == shader))
+                        foreach (int passIndex in draw.Value.Select(v => v.pass).Distinct())
+                            issues.Add(PipelineCompiler(draw.Key.pipeline).Check(shader, Array.Empty<string>(), passIndex, observed: samplers, selectedFallbacks: selectedFallbacks));
                 if (issues.Any(issue => issue != null)) Problem(inventory.used.Contains(path), path + "\nUsed by " +
                     string.Join(", ", inventory.paths[path]) + "\n" + string.Join("\n", issues.Where(i => i != null)) +
                     "\nUse a Web-compatible shader for the direct reference, or switch the caller to a reviewed material.");
                 else
                 {
-                    InspectGraph(shader, null, samplers, inventory.used.Contains(path), path, Array.Empty<string>(), direct || !feature && overridePasses == null, overridePasses, feature);
+                    if (inventory.used.Contains(path)) PreserveFallbacks(selectedFallbacks);
+                    InspectGraph(shader, null, samplers, inventory.used.Contains(path), path, Array.Empty<string>(), direct || !feature && overridePasses == null, overridePasses, feature, fallbackNames: selectedFallbacks);
                     ObserveSamplers(shader, null, samplers, null);
                     rows.Add("Original shader: " + path + " [default]");
                 }
@@ -266,7 +282,23 @@ namespace Fieldwork.WebShaderBridge.Editor
         {
             if (used && recordPlan) buildMaterials.Add(material);
             var samplers = new HashSet<(string name, string kind)>();
+            var featureDraws = context?.rendererPasses.Where(entry => entry.Key.target == material).ToArray();
             var authoredFallbacks = new HashSet<string>(StringComparer.Ordinal);
+            HashSet<GraphCamera> projectors = null;
+            if (urp && context != null) context.projectors.TryGetValue(material, out projectors);
+            var blends = projectors == null ? Array.Empty<(RenderPipelineAsset pipeline, string keyword)>() :
+                UrpSettings.ProjectorBlends(Inventory.WebPipelines(), projectors, !recordPlan, (pipeline, cam) =>
+                {
+                    string message = "Enable Screen Space decals on " + pipeline.name + " for " + cam.name + " if this camera should show projectors.";
+                    if (projectorSetup.Add(message)) notes.Add(message);
+                });
+            if (used && recordPlan && material.shader && projectors != null) Uses(material.shader).projector = true;
+            if (projectors != null && blends.Length == 0 && !normal && passes == null)
+            {
+                if (used && material.shader) Uses(material.shader).preserveOriginals = true;
+                rows.Add("Included: " + label + "\nNo active Web camera and renderer pair draws this projector.");
+                return;
+            }
             string Check(Shader shader, string[] keywords)
             {
                 samplers.Clear();
@@ -274,6 +306,9 @@ namespace Fieldwork.WebShaderBridge.Editor
                 var issues = new List<string>();
                 foreach (var keysToCheck in MaterialVariants(shader, keywords, material.enableInstancing))
                 {
+                    foreach (var blend in blends)
+                        issues.Add(PipelineCompiler(blend.pipeline).Check(shader, keysToCheck.Append(blend.keyword).Distinct().ToArray(),
+                            observed: samplers, selectedFallbacks: authoredFallbacks, projector: true));
                     if (normal && cameras == null) issues.Add(compiler.Check(shader, keysToCheck, observed: samplers, selectedFallbacks: authoredFallbacks));
                     if (cameras != null)
                         foreach (int index in cameras.OrderBy(i => i))
@@ -284,8 +319,13 @@ namespace Fieldwork.WebShaderBridge.Editor
                     if (passes != null)
                         foreach (int index in passes.OrderBy(i => i))
                         {
-                            string failure = compiler.Check(shader, keysToCheck, index, observed: samplers, selectedFallbacks: authoredFallbacks);
-                            if (failure != null) issues.Add("Renderer feature pass " + index + ": " + failure);
+                            var selectedPipelines = featureDraws?.Where(d => d.Value.Any(v => v.pass == index)).Select(d => d.Key.pipeline).Distinct().ToArray();
+                            var compilers = selectedPipelines != null && selectedPipelines.Length > 0 ? selectedPipelines.Select(PipelineCompiler) : new[] { compiler };
+                            foreach (var scoped in compilers)
+                            {
+                                string failure = scoped.Check(shader, keysToCheck, index, observed: samplers, selectedFallbacks: authoredFallbacks);
+                                if (failure != null) issues.Add("Renderer feature pass " + index + ": " + failure);
+                            }
                         }
                 }
                 string summary = string.Join("\n", issues.Where(i => i != null));
@@ -314,6 +354,8 @@ namespace Fieldwork.WebShaderBridge.Editor
                         issue = message + " Previewing the authored passes.";
                         if (!recordPlan && !settings.primaryShaders.Contains(source))
                         {
+                            InspectGraph(source, material, samplers, used, label, keys, normal, passes, overrideQueue: material.rawRenderQueue, fallbackNames: authoredFallbacks);
+                            selectedResult = "Unity uses the shader's declared fallback " + authoredFallback + " on Web.";
                             rows.Add("Original can use " + authoredFallback + ": " + label);
                             used = false;
                         }
@@ -324,9 +366,14 @@ namespace Fieldwork.WebShaderBridge.Editor
             {
                 if (!samplers.Any(s => optionalTextures.Contains(s.name)))
                 {
-                    InspectGraph(source, material, samplers, used, label, keys, normal, passes, overrideQueue: material.rawRenderQueue);
+                    InspectGraph(source, material, samplers, used, label, keys, normal, passes, overrideQueue: material.rawRenderQueue, fallbackNames: authoredFallbacks);
                     ObserveSamplers(source, material, samplers, source);
-                    if (used) Uses(source).kept.AddRange(MaterialVariants(source, keys, material.enableInstancing));
+                    if (used)
+                    {
+                        Uses(source).kept.AddRange(MaterialVariants(source, keys, material.enableInstancing));
+                        PreserveFallbacks(authoredFallbacks);
+                    }
+                    if (!recordPlan) selectedResult = "The original shader " + source.name + (selectedProjector ? " has a Web projector pass." : " can run on Web.");
                     rows.Add("Original: " + label + "\n" + source.name + " [" + string.Join(" ", keys) + "]");
                     if (authoredFallback.Length != 0)
                         rows[rows.Count - 1] += "\nUnity selects the shader's declared fallback " + authoredFallback + " for Web.";
@@ -385,7 +432,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     Problem(used, label + "\nThe Web copy still reads the optional integer texture. Review its includes or choose a fallback.", material);
                     return;
                 }
-                InspectGraph(target, material, samplers, used, label, targetKeys, normal, passes, overrideQueue: replacement.rawRenderQueue);
+                InspectGraph(target, material, samplers, used, label, targetKeys, normal, passes, overrideQueue: replacement.rawRenderQueue, fallbackNames: authoredFallbacks);
                 ObserveSamplers(target, replacement, samplers, convert ? source : null);
                 string change = convert ? diff : string.Join("\n", maps.Select(m => m.from + " -> " + m.to));
                 if (rule?.keywords != null)
@@ -395,13 +442,22 @@ namespace Fieldwork.WebShaderBridge.Editor
                 rows.Add((convert ? "Convert: " : "Fallback: ") + label + "\n" + issue + "\n=> " + target.name + "\n" + change);
                 if (!recordPlan)
                 {
+                    if (convert)
+                        selectedResult = selectedResult == null ? "A verified Web copy of " + source.name + " is available." :
+                            selectedResult + " A verified copy of the original passes is also available.";
+                    else selectedResult = "The project's Web fallback for this material is " + target.name + ".";
                     selectedCode = code;
                     selectedFingerprint = Recipe.Hash(inputs.Fingerprint(source) + "|" + string.Join(" ", keys) + "|" + material.enableInstancing);
                     return;
                 }
                 if (!used) return;
                 if (source) Uses(source).replaced.AddRange(MaterialVariants(source, keys, material.enableInstancing));
-                if (!convert) Uses(target).kept.AddRange(MaterialVariants(target, targetKeys, replacement.enableInstancing));
+                if (!convert)
+                {
+                    Uses(target).projector |= projectors != null;
+                    Uses(target).kept.AddRange(MaterialVariants(target, targetKeys, replacement.enableInstancing));
+                    PreserveFallbacks(authoredFallbacks);
+                }
                 var shader = convert ? source : target;
                 recipe.entries.Add(new Entry
                 {
@@ -422,47 +478,92 @@ namespace Fieldwork.WebShaderBridge.Editor
             finally { Object.DestroyImmediate(replacement); }
         }
 
-        void InspectGraph(Shader graph, Material material, IEnumerable<(string name, string kind)> samplers, bool used, string label,
-            string[] keywords, bool normal, HashSet<int> passes, bool feature = false, int overrideQueue = -1)
+        void PreserveFallbacks(IEnumerable<string> selected)
         {
-            if (graphResources == null || !graph || !AssetDatabase.GetAssetPath(graph).EndsWith(".shadergraph", StringComparison.OrdinalIgnoreCase)) return;
+            foreach (string name in selected)
+            {
+                var shader = Shader.Find(name);
+                if (shader) Uses(shader).preserveOriginals = true;
+            }
+        }
+
+        WebCompiler PipelineCompiler(RenderPipelineAsset pipeline)
+        {
+            if (!graphCompilers.TryGetValue(pipeline, out var scoped)) graphCompilers[pipeline] = scoped = new WebCompiler(true, new[] { pipeline });
+            return scoped;
+        }
+
+        void InspectGraph(Shader graph, Material material, IEnumerable<(string name, string kind)> samplers, bool used, string label,
+            string[] keywords, bool normal, HashSet<int> passes, bool feature = false, int overrideQueue = -1, HashSet<string> fallbackNames = null)
+        {
+            if (graphResources == null || !graph) return;
             HashSet<GraphCamera> cameras = null;
             if (material && context != null) context.graphCameras.TryGetValue(material, out cameras);
+            HashSet<GraphCamera> projectors = null;
+            if (material && context != null) context.projectors.TryGetValue(material, out projectors);
+            var ordinary = cameras ?? new HashSet<GraphCamera> { GraphCamera.Default };
+            var draws = normal || feature ? new HashSet<GraphCamera>(ordinary) : new HashSet<GraphCamera>();
+            Object consumer = material ? (Object)material : graph;
+            if (passes != null && context != null) draws.UnionWith(context.sceneCameras.DefaultIfEmpty(GraphCamera.Default));
+            if (projectors != null) draws.UnionWith(projectors);
             var textures = samplers.Where(s => s.kind == "camera").Select(s => s.name).Distinct().ToArray();
             if (textures.Length == 0) return;
-            int? SampledQueue(RenderPipelineAsset pipeline, GraphCamera cam, string texture)
+            IEnumerable<GraphDraw> SampledDraws(RenderPipelineAsset pipeline, GraphCamera cam, string texture)
             {
-                if (!graphCompilers.TryGetValue(pipeline, out var scoped)) graphCompilers[pipeline] = scoped = new WebCompiler(true, new[] { pipeline });
+                var scoped = PipelineCompiler(pipeline);
                 var resources = new HashSet<(string, string)>();
-                int? earliest = null;
+                var result = new HashSet<GraphDraw>();
+                var relevant = passes?.Select(pass => (pass, renderEvent: -1));
+                if (passes != null && context != null)
+                {
+                    using var asset = new SerializedObject(pipeline);
+                    var renderer = Inventory.RendererData(asset, cam.renderer, out _);
+                    context.rendererPasses.TryGetValue((pipeline, renderer, consumer), out var configured);
+                    relevant = configured;
+                }
                 foreach (var keys in MaterialVariants(graph, keywords, material && material.enableInstancing))
                 {
-                    if (normal || feature)
+                    if (projectors != null && projectors.Contains(cam) && texture != GraphResources.Depth)
+                    {
+                        string blend = UrpSettings.DecalBlend(pipeline, cam.renderer);
+                        if (blend != null)
+                        {
+                            resources.Clear();
+                            scoped.Check(graph, keys.Append(blend).Distinct().ToArray(), observed: resources, projector: true);
+                            if (resources.Contains((texture, "camera"))) result.Add(new GraphDraw(-1, GraphDraw.AfterSkybox, true));
+                        }
+                    }
+                    if ((feature || normal) && ordinary.Contains(cam))
                     {
                         resources.Clear();
                         scoped.CheckQueue(graph, keys, out int shaderQueue, cameraRenderer: cam.renderer, observed: resources, featureDraw: feature);
                         if (resources.Contains((texture, "camera")))
                         {
                             int queue = overrideQueue >= 0 ? overrideQueue : shaderQueue;
-                            if (normal && queue >= 0) earliest = earliest >= 0 ? Math.Min(earliest.Value, queue) : queue;
-                            else earliest ??= -1;
+                            result.Add(new GraphDraw(normal ? queue : -1));
                         }
                     }
-                    if (passes == null || earliest.HasValue) continue;
-                    foreach (int pass in passes) scoped.Check(graph, keys, pass, cam.renderer, resources);
-                    if (resources.Contains((texture, "camera"))) earliest = -1;
+                    if (relevant == null) continue;
+                    foreach (var selection in relevant)
+                    {
+                        resources.Clear();
+                        scoped.Check(graph, keys, selection.pass, cam.renderer, resources);
+                        if (resources.Contains((texture, "camera"))) result.Add(new GraphDraw(-1, selection.renderEvent));
+                    }
                 }
-                return earliest;
+                return result;
             }
-            var missing = graphResources.Check(graph, textures, cameras,
-                material && EditorUtility.IsPersistent(material) ? material : null, sampledQueue: SampledQueue).ToArray();
+            var sources = fallbackNames?.Select(Shader.Find).Where(s => s && AssetDatabase.GetAssetPath(s).EndsWith(".shadergraph", StringComparison.OrdinalIgnoreCase)).ToArray();
+            var fallbackGraph = sources?.Length == 1 && !AssetDatabase.GetAssetPath(graph).EndsWith(".shadergraph", StringComparison.OrdinalIgnoreCase) ? sources[0] : null;
+            var missing = graphResources.Check(graph, textures, draws,
+                material && EditorUtility.IsPersistent(material) ? material : null, sampledDraws: SampledDraws, fallbackGraph: fallbackGraph).ToArray();
             if (missing.Length == 0) return;
             var blocking = missing.Where(f => f.blocking).Select(f => f.message).Distinct().ToArray();
             if (blocking.Length != 0) Problem(used, label + "\n" + string.Join("\n", blocking), material);
             notes.AddRange(missing.Where(f => !f.blocking).Select(f => f.message).Distinct());
             if (used)
                 foreach (var f in missing)
-                    if (!graphIssues.Any(g => g.graph == f.graph && g.material == f.material && g.pipeline == f.pipeline && g.renderer == f.renderer && g.texture == f.texture && g.message == f.message)) graphIssues.Add(f);
+                    if (!graphIssues.Any(g => g.graph == f.graph && g.material == f.material && g.pipeline == f.pipeline && g.renderer == f.renderer && g.camera == f.camera && g.texture == f.texture && g.message == f.message)) graphIssues.Add(f);
         }
 
         void ObserveSamplers(Shader shader, Material material, IEnumerable<(string name, string kind)> samplers, Shader editable)

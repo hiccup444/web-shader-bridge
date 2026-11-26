@@ -67,6 +67,7 @@ if any("Could not find Sub Graph asset" in row["diagnostic"] for row in after):
 if not any(row["mesh"] == "review" and row["graph_inputs"] for row in after):
     raise ValueError("Expected a graph that needs a camera texture.")
 run("repairs", "WorkflowChecks.GraphRepairs")
+run("draws", "DrawContextChecks.Run")
 run("quality", "WorkflowChecks.QualityFix")
 receipt = {"sha256": sha256(installed.read_bytes()).hexdigest(), "editor": "6000.0.65f1", "shader_graph": "17.0.4",
            "sample_dependencies": sorted(deps), "graphs": len(after),

@@ -63,11 +63,11 @@ namespace Fieldwork.WebShaderBridge.Editor
         }
 
         public string Check(Shader shader, string[] keywords, int? passIndex = null, int cameraRenderer = -1,
-            HashSet<(string name, string kind)> observed = null, HashSet<string> selectedFallbacks = null, bool featureDraw = false)
-            => CheckQueue(shader, keywords, out _, passIndex, cameraRenderer, observed, selectedFallbacks, featureDraw);
+            HashSet<(string name, string kind)> observed = null, HashSet<string> selectedFallbacks = null, bool featureDraw = false, bool projector = false)
+            => CheckQueue(shader, keywords, out _, passIndex, cameraRenderer, observed, selectedFallbacks, featureDraw, projector);
 
         internal string CheckQueue(Shader shader, string[] keywords, out int queue, int? passIndex = null, int cameraRenderer = -1,
-            HashSet<(string name, string kind)> observed = null, HashSet<string> selectedFallbacks = null, bool featureDraw = false)
+            HashSet<(string name, string kind)> observed = null, HashSet<string> selectedFallbacks = null, bool featureDraw = false, bool projector = false)
         {
             queue = -1;
             if (!shader || shader.name == "Hidden/InternalErrorShader") return "Missing shader reference.";
@@ -75,24 +75,26 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (!graphImports.TryGetValue(shader, out var importError))
                 graphImports[shader] = importError = GraphResources.ImportError(shader);
             if (importError != null) return importError;
-            string key = shader.GetInstanceID() + ":" + passIndex + ":" + cameraRenderer + ":" + featureDraw + ":" + string.Join(" ", keywords.OrderBy(k => k));
+            string key = shader.GetInstanceID() + ":" + passIndex + ":" + cameraRenderer + ":" + featureDraw + ":" + projector + ":" + string.Join(" ", keywords.OrderBy(k => k));
             if (!cache.TryGetValue(key, out var saved))
             {
                 var resources = new HashSet<(string, string)>();
                 var selected = new HashSet<string>();
-                string result = Compile(shader, keywords, passIndex, cameraRenderer, featureDraw, resources, out bool hardwareUnavailable, out queue);
+                string result = Compile(shader, keywords, passIndex, cameraRenderer, featureDraw, projector, resources, out bool hardwareUnavailable, out queue);
                 if (result != null && hardwareUnavailable && !generated.Contains(shader) && !string.IsNullOrEmpty(fallbacks[shader]) && checkingFallbacks.Add(key))
                 {
                     try
                     {
                         string name = fallbacks[shader];
                         var fallback = Shader.Find(name);
+                        var chain = new HashSet<string>();
                         if (fallback && fallback != shader && !name.EndsWith("/FallbackError", StringComparison.Ordinal) &&
-                            CheckQueue(fallback, keywords, out int fallbackQueue, passIndex, cameraRenderer, resources, featureDraw: featureDraw) == null)
+                            CheckQueue(fallback, keywords, out int fallbackQueue, passIndex, cameraRenderer, resources, chain, featureDraw, projector) == null)
                         {
                             result = null;
                             queue = fallbackQueue;
                             selected.Add(name);
+                            selected.UnionWith(chain);
                             if (textureLimits.TryGetValue(fallback, out var limits))
                             {
                                 if (!textureLimits.TryGetValue(shader, out var notes)) textureLimits.Add(shader, notes = new HashSet<string>());
@@ -108,7 +110,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     var keyword = Layout(shader).keywordSpace.FindKeyword(lod);
                     if (keyword.isValid && keyword.isOverridable)
                     {
-                        result = CheckQueue(shader, keywords.Append(lod).ToArray(), out int lodQueue, passIndex, cameraRenderer, resources, selected, featureDraw);
+                        result = CheckQueue(shader, keywords.Append(lod).ToArray(), out int lodQueue, passIndex, cameraRenderer, resources, selected, featureDraw, projector);
                         if (queue != lodQueue) queue = -1;
                     }
                 }
@@ -320,17 +322,31 @@ namespace Fieldwork.WebShaderBridge.Editor
         static Renderer CameraRenderer(RenderPipelineAsset pipeline, int index)
         {
             using var asset = new SerializedObject(pipeline);
-            var list = asset.FindProperty("m_RendererDataList");
-            int i = index;
-            if (list == null || i < 0 || i >= list.arraySize || !list.GetArrayElementAtIndex(i).objectReferenceValue)
-                i = asset.FindProperty("m_DefaultRendererIndex")?.intValue ?? 0;
-            if (list == null || i < 0 || i >= list.arraySize) return 0;
-            for (var type = list.GetArrayElementAtIndex(i).objectReferenceValue?.GetType(); type != null; type = type.BaseType)
+            for (var type = Inventory.RendererData(asset, index, out _)?.GetType(); type != null; type = type.BaseType)
             {
                 if (type.FullName == "UnityEngine.Rendering.Universal.Renderer2DData") return Renderer.TwoD;
                 if (type.FullName == "UnityEngine.Rendering.Universal.UniversalRendererData") return Renderer.Forward;
             }
             return 0;
+        }
+
+        internal static bool PrefersProjector(Shader shader)
+        {
+            if (!shader) return false;
+            var layout = ShaderUtil.GetShaderData(shader);
+            bool projector = false;
+            for (int s = 0; s < layout.SerializedSubshaderCount; s++)
+            {
+                var sub = layout.GetSerializedSubshader(s);
+                for (int i = 0; i < sub.PassCount; i++)
+                {
+                    var pass = sub.GetPass(i);
+                    string mode = pass.FindTagValue(new ShaderTagId("LightMode")).name;
+                    if (ColorRenderers(mode) != 0) return false;
+                    projector |= mode == "DecalScreenSpaceProjector";
+                }
+            }
+            return projector;
         }
 
         static Renderer ColorRenderers(string mode)
@@ -347,7 +363,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         static readonly HashSet<string> Auxiliary = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             { "ShadowCaster", "DepthOnly", "DepthNormals", "DepthNormalsOnly", "NormalsRendering" };
 
-        string Compile(Shader shader, string[] keywords, int? passIndex, int cameraRenderer, bool featureDraw, HashSet<(string, string)> resources, out bool hardwareUnavailable, out int queue)
+        string Compile(Shader shader, string[] keywords, int? passIndex, int cameraRenderer, bool featureDraw, bool projector, HashSet<(string, string)> resources, out bool hardwareUnavailable, out int queue)
         {
             hardwareUnavailable = true;
             queue = -1;
@@ -424,6 +440,16 @@ namespace Fieldwork.WebShaderBridge.Editor
                     continue;
                 }
                 hardwareUnavailable = false;
+                if (projector)
+                {
+                    const string name = "DecalScreenSpaceProjector";
+                    int index = -1;
+                    for (int p = 0; p < sub.PassCount; p++)
+                        if (string.Equals(sub.GetPass(p).Name, name, StringComparison.OrdinalIgnoreCase)) { index = p; break; }
+                    if (index < 0 || !string.Equals(modes[index], name, StringComparison.Ordinal))
+                        return shader.name + " needs a pass named and tagged DecalScreenSpaceProjector. Assign a URP decal material to the projector.";
+                    passIndex = index;
+                }
                 if (passIndex.HasValue && (passIndex.Value < 0 || passIndex.Value >= sub.PassCount))
                     return shader.name + " / subshader " + s + ": renderer feature requests missing pass index " + passIndex + ".";
                 var failures = new List<string>();

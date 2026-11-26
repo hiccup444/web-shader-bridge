@@ -18,12 +18,62 @@ namespace Fieldwork.WebShaderBridge.Editor
         internal int renderer = -1, feature = -1, value;
         internal string title, reason, field, action;
         internal string issueUrl;
+        internal bool webIncompatible;
         internal UrpFinding alternative;
     }
 
     internal static class UrpSettings
     {
         internal const string MigrationGuide = "https://docs.unity.com/en-us/engine/6000.6/manual/render-pipelines/universal-render-pipeline/introduction/installing-and-configuring-urp/migrating-from-hdrp/convert-hdrp-shaders-to-urp";
+
+        internal static (RenderPipelineAsset pipeline, string keyword)[] ProjectorBlends(RenderPipelineAsset[] pipelines,
+            IEnumerable<GraphCamera> cameras, bool preview, Action<RenderPipelineAsset, GraphCamera> missing = null)
+        {
+            var draws = new HashSet<(RenderPipelineAsset, string)>();
+            foreach (var pipeline in pipelines.Where(p => p))
+                foreach (var camera in cameras)
+                {
+                    string blend = DecalBlend(pipeline, camera.renderer);
+                    if (blend != null) draws.Add((pipeline, blend));
+                    else missing?.Invoke(pipeline, camera);
+                }
+            if (preview && draws.Count == 0)
+                foreach (var pipeline in pipelines.Where(p => p)) draws.Add((pipeline, "_DECAL_NORMAL_BLEND_LOW"));
+            return draws.ToArray();
+        }
+
+        internal static string DecalBlend(RenderPipelineAsset pipeline, int renderer)
+        {
+            using var asset = new SerializedObject(pipeline);
+            var source = Inventory.RendererData(asset, renderer, out _);
+            if (!source || source.GetType().Name != "UniversalRendererData") return null;
+            using var data = new SerializedObject(source);
+            var features = data.FindProperty("m_RendererFeatures");
+            for (int i = 0; features != null && i < features.arraySize; i++)
+            {
+                var feature = features.GetArrayElementAtIndex(i).objectReferenceValue;
+                if (!feature || feature.GetType().FullName != "UnityEngine.Rendering.Universal.DecalRendererFeature") continue;
+                using var state = new SerializedObject(feature);
+                string blend = DecalBlend(state);
+                if (blend != null) return blend;
+            }
+            return null;
+        }
+
+        internal static string DecalBlend(SerializedObject feature)
+        {
+            if (feature.FindProperty("m_Active")?.boolValue != true) return null;
+            int technique = feature.FindProperty("m_Settings.technique")?.intValue ?? -1;
+            if (technique == 0) return "_DECAL_NORMAL_BLEND_LOW";
+            if (technique != 2) return null;
+            switch (feature.FindProperty("m_Settings.screenSpaceSettings.normalBlend")?.intValue)
+            {
+                case 0: return "_DECAL_NORMAL_BLEND_LOW";
+                case 1: return "_DECAL_NORMAL_BLEND_MEDIUM";
+                case 2: return "_DECAL_NORMAL_BLEND_HIGH";
+                default: return null;
+            }
+        }
 
         internal static IEnumerable<UrpFinding> Review(RenderPipelineAsset pipeline)
         {
@@ -69,6 +119,17 @@ namespace Fieldwork.WebShaderBridge.Editor
                     if (state.FindProperty("m_Active")?.boolValue != true) continue;
                     string name = feature.GetType().Name;
                     if (name != "ScreenSpaceAmbientOcclusion" && name != "DecalRendererFeature") continue;
+                    if (name == "DecalRendererFeature" && state.FindProperty("m_Settings.technique")?.intValue == 1)
+                    {
+                        var decal = Renderer("m_Settings.technique", "DBuffer decals disappear on WebGL 2",
+                            "URP skips DBuffer decals on OpenGL ES. Screen Space projects decals over opaque surfaces and can change how normals blend.", "Use Screen Space decals");
+                        decal.asset = feature;
+                        decal.feature = j;
+                        decal.value = 2;
+                        decal.webIncompatible = true;
+                        yield return decal;
+                        continue;
+                    }
                     var f = Renderer("m_Active", name == "DecalRendererFeature" ? "Decals are enabled" : "Screen space ambient occlusion is enabled",
                         name == "DecalRendererFeature" ? "Check the decal technique in the renderer. Disabling this feature removes its decals." :
                         "The occlusion pass uses screen textures. Disabling it removes contact shading.", "Turn off this feature");

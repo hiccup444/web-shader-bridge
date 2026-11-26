@@ -13,7 +13,9 @@ namespace Fieldwork.WebShaderBridge.Editor
         Audit review;
         Audit assetReview;
         [SerializeField] UnityEngine.Object inspected;
-        [SerializeField] bool numbered;
+        enum Draw { Surface, Projector, Numbered }
+        [SerializeField] Draw draw;
+        int? SelectedPass => draw == Draw.Numbered ? pass : (int?)null;
         [SerializeField] int pass;
         string report = "";
         bool rules;
@@ -30,7 +32,8 @@ namespace Fieldwork.WebShaderBridge.Editor
         {
             var window = GetWindow<BridgeWindow>("Web Shader Bridge");
             window.inspected = Selection.activeObject;
-            window.numbered = false;
+            var shader = window.inspected is Material material ? material.shader : window.inspected as Shader;
+            window.draw = WebCompiler.PrefersProjector(shader) ? Draw.Projector : Draw.Surface;
             window.PreviewAsset();
         }
 
@@ -166,8 +169,8 @@ namespace Fieldwork.WebShaderBridge.Editor
             EditorGUILayout.LabelField("Single asset preview", EditorStyles.boldLabel);
             using (new EditorGUI.DisabledScope(true)) EditorGUILayout.ObjectField(inspected, typeof(UnityEngine.Object), false);
             EditorGUI.BeginChangeCheck();
-            numbered = EditorGUILayout.Toggle("Check a specific draw pass", numbered);
-            if (numbered) pass = Mathf.Max(0, EditorGUILayout.IntField("Pass index", pass));
+            draw = (Draw)EditorGUILayout.Popup("Draw as", (int)draw, new[] { "Mesh or sprite", "URP decal projector", "Renderer feature pass" });
+            if (draw == Draw.Numbered) pass = Mathf.Max(0, EditorGUILayout.IntField("Pass index", pass));
             if (EditorGUI.EndChangeCheck()) { assetReview = null; report = "Preview the selected pass."; }
             EditorGUILayout.BeginHorizontal();
             if (GUILayout.Button("Preview asset")) PreviewAsset();
@@ -178,7 +181,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 if (!string.IsNullOrEmpty(path))
                     try
                     {
-                        var shader = ShaderSource.SaveWebCopy(inspected, numbered ? pass : (int?)null, assetReview, path);
+                        var shader = ShaderSource.SaveWebCopy(inspected, SelectedPass, assetReview, path);
                         EditorGUIUtility.PingObject(shader);
                         report = "Saved and verified " + path + "\n\n" + assetReview.Text;
                     }
@@ -188,7 +191,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             EditorGUILayout.EndHorizontal();
             if (assetReview != null && inspected && EditorUserBuildSettings.activeBuildTarget == BuildTarget.WebGL)
             {
-                if (assetReview.errors.Count != 0 && inspected is Material failed && assetReview.IsUrp) DrawSuggestion(failed);
+                if (assetReview.errors.Count != 0 && draw != Draw.Projector && inspected is Material failed && assetReview.IsUrp) DrawSuggestion(failed);
                 if (assetReview.errors.Count == 0)
                 {
                     showFallback = EditorGUILayout.Foldout(showFallback, "Fallback options", true);
@@ -207,7 +210,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             unresolved = Array.Empty<Material[]>();
             try
             {
-                assetReview = Audit.PreviewAsset(inspected, numbered ? pass : (int?)null, true);
+                assetReview = Audit.PreviewAsset(inspected, SelectedPass, true, draw == Draw.Projector);
                 report = assetReview.Text;
             }
             catch (OperationCanceledException) { report = "Shader preview canceled."; }

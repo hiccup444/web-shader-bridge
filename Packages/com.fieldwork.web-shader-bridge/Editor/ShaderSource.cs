@@ -690,7 +690,7 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         internal static Shader SaveWebCopy(UnityEngine.Object asset, int? pass, Audit reviewed, string path)
         {
-            var current = Audit.PreviewAsset(asset, pass);
+            var current = Audit.PreviewAsset(asset, pass, projector: reviewed.selectedProjector);
             if (string.IsNullOrEmpty(reviewed?.selectedCode) || current.selectedCode != reviewed.selectedCode ||
                 current.selectedFingerprint != reviewed.selectedFingerprint)
                 throw new InvalidOperationException("The preview changed. Preview the asset again before saving.");
@@ -712,13 +712,23 @@ namespace Fieldwork.WebShaderBridge.Editor
                 var environment = Inventory.Environment(out var pipelines);
                 var keys = asset is Material material ? Audit.DeclaredKeywords(material) : Array.Empty<string>();
                 using var compiler = new WebCompiler(environment.urp, pipelines);
-                foreach (string[] variant in Audit.MaterialVariants(shader, keys, asset is Material m && m.enableInstancing))
+                void Verify(WebCompiler scoped, string[] variant)
                 {
                     var selected = new HashSet<string>();
-                    string issue = compiler.Check(shader, variant, pass, selectedFallbacks: selected);
+                    string issue = scoped.Check(shader, variant, pass, selectedFallbacks: selected, projector: reviewed.selectedProjector);
                     if (issue != null) throw new InvalidOperationException(issue);
                     if (selected.Count != 0) throw new InvalidOperationException("The saved copy still selects " + string.Join(", ", selected) + ".");
                 }
+                var variants = Audit.MaterialVariants(shader, keys, asset is Material m && m.enableInstancing);
+                if (reviewed.selectedProjector)
+                {
+                    foreach (var blend in UrpSettings.ProjectorBlends(pipelines, new[] { GraphCamera.Default }, true))
+                    {
+                        using var scoped = new WebCompiler(true, new[] { blend.pipeline });
+                        foreach (var variant in variants) Verify(scoped, variant.Append(blend.keyword).Distinct().ToArray());
+                    }
+                }
+                else foreach (var variant in variants) Verify(compiler, variant);
                 return shader;
             }
             catch
