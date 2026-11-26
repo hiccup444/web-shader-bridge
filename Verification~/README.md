@@ -22,6 +22,28 @@ For the Addressables check, install Addressables 2.7.6 in a third sample project
 
 With HDRP installed in another project, run `UnsupportedProbe.Run` to check the diagnostic for its pipeline asset.
 
+## Compiler evidence
+
+Use `RealShaders~/verify.py` with `--suite gallery --actions corpus stress` for Built-in and URP. Use `--suite community --actions community` in two separate projects for the community cases. Keep each project's compiler reports, action logs, fixture identity and installed tarball.
+
+```text
+python assemble-compiler-evidence.py --package <release.tgz> --builtin-gallery <built-in-gallery-project> --urp-gallery <urp-gallery-project> --builtin-community <built-in-community-project> --urp-community <urp-community-project> --output <Verification.zip>
+```
+
+Run `python test_compiler_evidence.py` to check historical ZIP recovery and incomplete report handling.
+
+The ZIP keeps all six original TSVs and the pinned community case lists. The complete `compiler-cases.tsv` keeps the original columns, includes every raw report field and identifies each row's source. `compiler/manifest.json` records the archive SHA-256, editor, pipeline, expected and observed counts, distinct row counts and Unity exit status. The assembler exits with code 1 for an incomplete or mismatched report and keeps the observed rows in the ZIP. Missing or unreadable inputs exit with code 2 before replacing the destination.
+
+Use `--receipts <directory>` to include runner receipts named after the fixture project directories. Use `--base <existing.zip>` to retain other verification evidence while adding the compiler reports. The assembler saves a prior summary in the old seven-column format as `historical/cutoff/compiler-cases.tsv`.
+
+## Reproduce the 0.2.2 shader issues
+
+From this checkout, run the same 13 fixtures once with the 0.2.2 tarball and once with 0.2.4. Give each run an empty project. Unity writes the individual results to `tests.xml` and returns a failure for the reproduced regressions.
+
+~~~text
+python review-regressions.py --editor <Unity.exe> --package <release.tgz> --project <empty-project>
+~~~
+
 ## Conditional renderer tests
 
 Run the native comparison in a fresh project with Unity 6000.0.65f1 and Chrome installed.
@@ -30,12 +52,18 @@ Run the native comparison in a fresh project with Unity 6000.0.65f1 and Chrome i
 python Conditional~/verify.py --editor <Unity.exe> --package <release.tgz> --project <empty-project> --output <result-directory>
 ```
 
-The first build has no bridge installed. Each shader draws red for its primary pass or green for its declared fallback. The second Editor run installs the tarball and compares the audit with the recorded pixels. A mismatch exits with an error and leaves the per-shader results in `conditional-native.json`.
+The first build has no bridge installed. The conditional, geometry and tessellation shaders draw red for the primary pass and green for the declared fallback. A duplicate-name donor also draws each explicit pass separately and draws an ordinary mesh with additive blending. The second Editor run installs the tarball and compares the audit with the recorded pixels. A mismatch exits with an error and leaves the per-shader results in `conditional-native.json`.
+
+Run the URP feature player to verify that replacing a material keeps the original shader's default and tinted variants available to an active custom feature. The browser reads a pixel from each variant.
+
+~~~text
+python Feature~/verify.py --editor <Unity.exe> --package <release.tgz> --project <empty-project>
+~~~
 
 ## Pack a release
 
 From the repository root, archive the committed package directory. Use the version from its `package.json` in the filename.
 
 ```text
-git archive --format=tar.gz --prefix=package/ --output=com.fieldwork.web-shader-bridge-0.2.3.tgz HEAD:Packages/com.fieldwork.web-shader-bridge
+git archive --format=tar.gz --prefix=package/ --output=com.fieldwork.web-shader-bridge-0.2.4.tgz HEAD:Packages/com.fieldwork.web-shader-bridge
 ```

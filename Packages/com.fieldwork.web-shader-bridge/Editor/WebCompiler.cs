@@ -20,13 +20,13 @@ namespace Fieldwork.WebShaderBridge.Editor
         readonly Dictionary<Shader, string> layoutTags = new Dictionary<Shader, string>();
         readonly Dictionary<Shader, string> fallbacks = new Dictionary<Shader, string>();
         readonly Dictionary<string, string> includeSources = new Dictionary<string, string>(StringComparer.Ordinal);
-        readonly Dictionary<string, (string text, string[] keywords)> linkedSources = new Dictionary<string, (string, string[])>(StringComparer.Ordinal);
+        readonly Dictionary<string, (string text, string[] keywords)[]> linkedSources = new Dictionary<string, (string, string[])[]>(StringComparer.Ordinal);
         readonly HashSet<string> checkingFallbacks = new HashSet<string>();
         readonly Dictionary<string, string[]> usedFallbacks = new Dictionary<string, string[]>();
         internal readonly HashSet<Shader> vertexLimit = new HashSet<Shader>();
         internal readonly Dictionary<Shader, HashSet<string>> textureLimits = new Dictionary<Shader, HashSet<string>>();
-        readonly Dictionary<(Shader, int), (string[] text, string[] linked)> authoredPrograms =
-            new Dictionary<(Shader, int), (string[], string[])>();
+        readonly Dictionary<(Shader, int), (string[] text, (string path, int ordinal)[] linked)> authoredPrograms =
+            new Dictionary<(Shader, int), (string[], (string, int)[])>();
         sealed class PassInput
         {
             internal HashSet<string> declared;
@@ -34,6 +34,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             internal string authored;
             internal bool backend;
             internal bool nativeMask;
+            internal bool raster;
         }
         readonly bool urp;
         readonly Action<string, float> progress;
@@ -61,24 +62,24 @@ namespace Fieldwork.WebShaderBridge.Editor
         }
 
         public string Check(Shader shader, string[] keywords, int? passIndex = null, int cameraRenderer = -1,
-            HashSet<(string name, string kind)> observed = null, HashSet<string> selectedFallbacks = null)
+            HashSet<(string name, string kind)> observed = null, HashSet<string> selectedFallbacks = null, bool featureDraw = false)
         {
             if (!shader || shader.name == "Hidden/InternalErrorShader") return "Missing shader reference.";
             if (string.IsNullOrEmpty(shader.name)) return "Unity could not import the shader. Check its ShaderLab syntax and importer messages.";
-            string key = shader.GetInstanceID() + ":" + passIndex + ":" + cameraRenderer + ":" + string.Join(" ", keywords.OrderBy(k => k));
+            string key = shader.GetInstanceID() + ":" + passIndex + ":" + cameraRenderer + ":" + featureDraw + ":" + string.Join(" ", keywords.OrderBy(k => k));
             if (!cache.TryGetValue(key, out var result))
             {
                 var resources = new HashSet<(string, string)>();
                 var selected = new HashSet<string>();
-                result = Compile(shader, keywords, passIndex, cameraRenderer, resources, out bool noBackend);
-                if (result != null && noBackend && !generated.Contains(shader) && !string.IsNullOrEmpty(fallbacks[shader]) && checkingFallbacks.Add(key))
+                result = Compile(shader, keywords, passIndex, cameraRenderer, featureDraw, resources, out bool hardwareUnavailable);
+                if (result != null && hardwareUnavailable && !generated.Contains(shader) && !string.IsNullOrEmpty(fallbacks[shader]) && checkingFallbacks.Add(key))
                 {
                     try
                     {
                         string name = fallbacks[shader];
                         var fallback = Shader.Find(name);
                         if (fallback && fallback != shader && !name.EndsWith("/FallbackError", StringComparison.Ordinal) &&
-                            Check(fallback, keywords, passIndex, cameraRenderer, resources) == null)
+                            Check(fallback, keywords, passIndex, cameraRenderer, resources, featureDraw: featureDraw) == null)
                         {
                             result = null;
                             selected.Add(name);
@@ -96,7 +97,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 {
                     var keyword = Layout(shader).keywordSpace.FindKeyword(lod);
                     if (keyword.isValid && keyword.isOverridable)
-                        result = Check(shader, keywords.Append(lod).ToArray(), passIndex, cameraRenderer, resources, selected);
+                        result = Check(shader, keywords.Append(lod).ToArray(), passIndex, cameraRenderer, resources, selected, featureDraw);
                 }
                 samplers[key] = resources;
                 usedFallbacks[key] = selected.Count == 0 ? Array.Empty<string>() : selected.ToArray();
@@ -159,10 +160,26 @@ namespace Fieldwork.WebShaderBridge.Editor
             return probe ? probe : shader;
         }
 
-        (string text, string[] keywords) LinkedSource(string path)
+        static bool RasterPass(ShaderData.Pass pass) => !pass.HasShaderStage(ShaderType.Geometry) &&
+            !pass.HasShaderStage(ShaderType.Hull) && !pass.HasShaderStage(ShaderType.Domain);
+
+        bool MatchesPipeline(ShaderData.Subshader sub)
+        {
+            string tag = sub.FindTagValue(new ShaderTagId("RenderPipeline")).name;
+            return string.IsNullOrEmpty(tag) || urp && string.Equals(tag, "UniversalPipeline", StringComparison.OrdinalIgnoreCase);
+        }
+
+        (string text, string[] keywords) LinkedSource((string path, int ordinal) link)
+        {
+            var matches = LinkedPasses(link.path);
+            if (matches.Length == 0) return ("", Array.Empty<string>());
+            return matches[link.ordinal < 0 ? matches.Length - 1 : link.ordinal];
+        }
+
+        (string text, string[] keywords)[] LinkedPasses(string path)
         {
             if (linkedSources.TryGetValue(path, out var saved)) return saved;
-            linkedSources[path] = ("", Array.Empty<string>());
+            linkedSources[path] = Array.Empty<(string, string[])>();
             int split = path.LastIndexOf('/');
             if (split <= 0) return linkedSources[path];
             var donor = Shader.Find(path.Substring(0, split));
@@ -174,22 +191,31 @@ namespace Fieldwork.WebShaderBridge.Editor
             for (int s = 0; s < data.SerializedSubshaderCount; s++)
             {
                 var sub = data.GetSerializedSubshader(s);
+                if (!MatchesPipeline(sub)) continue;
                 int index = s;
                 if (layoutTags[donor] != null && !int.TryParse(sub.FindTagValue(new ShaderTagId(layoutTags[donor])).name, out index)) continue;
-                for (int p = 0; p < sub.PassCount; p++)
+                var matches = Enumerable.Range(0, sub.PassCount).Where(p =>
+                    string.Equals(sub.GetPass(p).Name, name, StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (matches.Length == 0) continue;
+                string owner = AssetDatabase.GetAssetPath(donor);
+                string body = index >= 0 && index < regions.Count ? regions[index].text : "";
+                var programs = ShaderSource.AuthoredPrograms(body, sharedSources[donor], sub.PassCount, out var linked,
+                    i => sub.GetPass(i).Name, key => LinkedPasses(key).Length);
+                (string text, string[] keywords) Read(int p) => linked[p].path == null
+                    ? (ShaderSource.RelocateIncludes(programs[p], owner),
+                        sub.GetPass(p).IsGrabPass ? Array.Empty<string>() : ShaderUtil.GetPassKeywords(layout, new PassIdentifier((uint)s, (uint)p)).Select(k => k.name).ToArray())
+                    : LinkedSource(linked[p]);
+                bool Supported(int p, string text)
                 {
                     var pass = sub.GetPass(p);
-                    if (!string.Equals(pass.Name, name, StringComparison.OrdinalIgnoreCase)) continue;
-                    string body = index >= 0 && index < regions.Count ? regions[index].text : "";
-                    var programs = ShaderSource.AuthoredPrograms(body, sharedSources[donor], sub.PassCount, out var linked);
-                    var input = linked[p] == null
-                        ? (text: ShaderSource.RelocateIncludes(programs[p], AssetDatabase.GetAssetPath(donor)),
-                            keywords: ShaderUtil.GetPassKeywords(layout, new PassIdentifier((uint)s, (uint)p)).Select(k => k.name).ToArray())
-                        : LinkedSource(linked[p]);
-                    linkedSources[path] = input;
-                    string expanded = ShaderSource.WithPragmaIncludes("", input.text, includeSources);
-                    if (!(ShaderSource.NativeRendererMask(expanded, "", defines) ?? ShaderSource.ExcludesWebRenderer(expanded, platform))) return input;
+                    if (pass.IsGrabPass || !RasterPass(pass)) return false;
+                    string expanded = ShaderSource.WithPragmaIncludes("", text, includeSources);
+                    return !(ShaderSource.NativeRendererMask(expanded, "", defines) ?? ShaderSource.ExcludesWebRenderer(expanded, platform));
                 }
+                var inputs = matches.Select(Read).ToArray();
+                linkedSources[path] = inputs;
+                if (matches.Where((p, i) => Supported(p, inputs[i].text)).Any() ||
+                    Enumerable.Range(0, sub.PassCount).Except(matches).Any(p => !sub.GetPass(p).IsGrabPass && Supported(p, Read(p).text))) return inputs;
             }
             return linkedSources[path];
         }
@@ -307,9 +333,9 @@ namespace Fieldwork.WebShaderBridge.Editor
         static readonly HashSet<string> Auxiliary = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             { "ShadowCaster", "DepthOnly", "DepthNormals", "DepthNormalsOnly", "NormalsRendering" };
 
-        string Compile(Shader shader, string[] keywords, int? passIndex, int cameraRenderer, HashSet<(string, string)> resources, out bool noBackend)
+        string Compile(Shader shader, string[] keywords, int? passIndex, int cameraRenderer, bool featureDraw, HashSet<(string, string)> resources, out bool hardwareUnavailable)
         {
-            noBackend = true;
+            hardwareUnavailable = true;
             if (!rendererChoices.TryGetValue(cameraRenderer, out var renderers))
             {
                 renderers = pipelines.Length == 0 ? new[] { Renderer.Forward } :
@@ -326,7 +352,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 resources.Clear();
                 var sub = data.GetSerializedSubshader(s);
                 string pipeline = sub.FindTagValue(new ShaderTagId("RenderPipeline")).name;
-                if (!string.IsNullOrEmpty(pipeline) && (!urp || !string.Equals(pipeline, "UniversalPipeline", StringComparison.OrdinalIgnoreCase)))
+                if (!MatchesPipeline(sub))
                 {
                     errors.Add(shader.name + " / subshader " + s + " [" + variant + "]: RenderPipeline tag " + pipeline + " does not match the Web pipeline.");
                     continue;
@@ -343,27 +369,28 @@ namespace Fieldwork.WebShaderBridge.Editor
                     if (passInputs.TryGetValue((shader, s, p), out var existing)) return existing;
                     if (!authoredPrograms.TryGetValue((shader, s), out var source))
                     {
-                        var programs = ShaderSource.AuthoredPrograms(body, sharedSources[shader], sub.PassCount, out var linked);
+                        var programs = ShaderSource.AuthoredPrograms(body, sharedSources[shader], sub.PassCount, out var linked,
+                            i => sub.GetPass(i).Name, key => LinkedPasses(key).Length);
                         authoredPrograms.Add((shader, s), source = (programs, linked));
                     }
                     var id = new PassIdentifier((uint)s, (uint)p);
                     var pass = sub.GetPass(p);
                     string program = ShaderSource.WithoutComments(pass.SourceCode ?? "");
                     var link = source.linked[p];
-                    var donor = link == null ? default : LinkedSource(link);
+                    var donor = link.path == null ? default : LinkedSource(link);
                     string owner = AssetDatabase.GetAssetPath(shader);
-                    string raw = link == null ? source.text[p] : donor.text;
+                    string raw = link.path == null ? source.text[p] : donor.text;
                     string authored = ShaderSource.WithPragmaIncludes(owner, raw, includeSources);
                     bool? mask = ShaderSource.NativeRendererMask(authored, owner, defines);
                     bool backend = !(mask ?? (ShaderSource.ExcludesWebRenderer(authored, platform) || ShaderSource.ExcludesWebRenderer(program, platform)));
 #if UNITY_6000_3_OR_NEWER
                     // Linked passes can report false here even when the imported donor supplies valid GLES bytecode.
-                    backend &= source.linked[p] != null && source.linked[p].EndsWith("/" + pass.Name, StringComparison.OrdinalIgnoreCase) ||
+                    backend &= link.path != null && link.path.EndsWith("/" + pass.Name, StringComparison.OrdinalIgnoreCase) ||
                         ShaderUtil.IsGraphicsAPISupported(layout, in id, GraphicsDeviceType.OpenGLES3);
 #endif
                     var input = new PassInput {
-                        program = program, authored = authored, backend = backend, nativeMask = mask.HasValue,
-                        declared = new HashSet<string>(link != null ? donor.keywords : pass.IsGrabPass ? Array.Empty<string>() :
+                        program = program, authored = authored, backend = backend, nativeMask = mask.HasValue, raster = RasterPass(pass),
+                        declared = new HashSet<string>(link.path != null ? donor.keywords : pass.IsGrabPass ? Array.Empty<string>() :
                             ShaderUtil.GetPassKeywords(layout, id).Select(k => k.name), StringComparer.Ordinal)
                     };
                     passInputs.Add((shader, s, p), input);
@@ -374,7 +401,14 @@ namespace Fieldwork.WebShaderBridge.Editor
                     errors.Add(shader.name + " / subshader " + s + " [" + variant + "]: all passes exclude the WebGL 2 renderer.");
                     continue;
                 }
-                noBackend = false;
+                if (!Enumerable.Range(0, sub.PassCount).Any(p => Input(p).backend && Input(p).raster))
+                {
+                    for (int p = 0; p < sub.PassCount; p++)
+                        if (Input(p).backend) errors.Add(shader.name + " / subshader " + s + " / pass " + p + " " +
+                            sub.GetPass(p).Name + " [" + variant + "]: WebGL 2 needs a raster fallback for geometry or tessellation stages.");
+                    continue;
+                }
+                hardwareUnavailable = false;
                 if (passIndex.HasValue && (passIndex.Value < 0 || passIndex.Value >= sub.PassCount))
                     return shader.name + " / subshader " + s + ": renderer feature requests missing pass index " + passIndex + ".";
                 var failures = new List<string>();
@@ -392,7 +426,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                         continue;
                     }
                     Renderer drawable = ColorRenderers(modes[p]);
-                    if (!passIndex.HasValue && urp && !renderers.Any(r => (r & drawable) != 0) && !Auxiliary.Contains(modes[p])) continue;
+                    if (!passIndex.HasValue && !featureDraw && urp && !renderers.Any(r => (r & drawable) != 0) && !Auxiliary.Contains(modes[p])) continue;
                     var input = Input(p);
                     if (!input.backend)
                     {
@@ -417,7 +451,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                             ". Disable the dependent feature or map this material to a WebGL 2 raster fallback.");
                         continue;
                     }
-                    if (pass.HasShaderStage(ShaderType.Hull) || pass.HasShaderStage(ShaderType.Domain) || pass.HasShaderStage(ShaderType.Geometry))
+                    if (!input.raster)
                     {
                         failures.Add(label + ": WebGL 2 needs a raster fallback for geometry or tessellation stages.");
                         continue;
@@ -474,7 +508,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                         }
                     }
                 }
-                if (urp && !passIndex.HasValue && failures.Count == 0 && !renderers.All(r => (r & color) != 0))
+                if (urp && !passIndex.HasValue && !featureDraw && failures.Count == 0 && !renderers.All(r => (r & color) != 0))
                     return shader.name + " / subshader " + s + " [" + variant + "]: no color pass for the configured Web URP renderer. LightMode: " +
                         string.Join(", ", modes.Select(m => string.IsNullOrEmpty(m) ? "<untagged>" : m)) +
                         ". Use a forward or Universal2D color pass for the selected renderer, or map a raster fallback. Custom renderer features need a player test.";
@@ -485,7 +519,10 @@ namespace Fieldwork.WebShaderBridge.Editor
             foreach (var message in ShaderUtil.GetShaderMessages(shader))
                 if (message.severity == ShaderCompilerMessageSeverity.Error &&
                     (message.platform == ShaderCompilerPlatform.None || message.platform == ShaderCompilerPlatform.GLES3x))
+                {
+                    hardwareUnavailable = false;
                     errors.Add(shader.name + " [" + variant + "] " + message.file + "(" + message.line + "): " + message.message);
+                }
             return errors.Count > 0 ? string.Join("\n", errors.Distinct()) :
                 shader.name + " [" + variant + "]: no compatible raster subshader for this pipeline.";
         }

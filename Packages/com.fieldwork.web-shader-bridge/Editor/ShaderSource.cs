@@ -218,21 +218,42 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         internal static string Shared(string body) => string.Join("\n", SharedProgram.Matches(body).Cast<Match>().Select(m => m.Value));
 
-        internal static string[] AuthoredPrograms(string body, string shared, int count, out string[] linked)
+        internal static string[] AuthoredPrograms(string body, string shared, int count, out (string path, int ordinal)[] linked,
+            Func<int, string> importedName, Func<string, int> donorCount)
         {
-            linked = new string[count];
+            linked = new (string, int)[count];
             var prelude = shared + "\n" + Shared(body) + "\n";
             var blocks = Program.Matches(body);
             if (blocks.Count == 1 && SingleSurface(body))
                 return Enumerable.Repeat(prelude + blocks[0].Value, count).ToArray();
             var passes = Passes(body);
             var programs = Enumerable.Repeat("", count).ToArray();
-            if (passes.Length != count || passes.Count(IsPass) != blocks.Count) return programs;
-            int index = 0;
-            for (int p = 0; p < count; p++)
+            if (passes.Count(IsPass) != blocks.Count || passes.Length > count) return programs;
+            int index = 0, slot = 0, extra = count - passes.Length;
+            if (extra != 0 && !passes.Any(m => m.Groups["linked"].Success)) return programs;
+            for (int p = 0; p < passes.Length; p++, slot++)
             {
-                if (IsPass(passes[p])) programs[p] = prelude + blocks[index++].Value;
-                else if (passes[p].Groups["linked"].Success) linked[p] = passes[p].Groups["path"].Value;
+                if (IsPass(passes[p])) programs[slot] = prelude + blocks[index++].Value;
+                else if (passes[p].Groups["linked"].Success)
+                {
+                    string path = passes[p].Groups["path"].Value;
+                    linked[slot] = (path, -1);
+                    if (extra == 0) continue;
+                    string name = path.Substring(path.LastIndexOf('/') + 1);
+                    int copies = Math.Min(extra + 1, donorCount(path));
+                    // With expanded slots, an explicit pass index addresses that particular donor pass.
+                    if (copies > 1 && Enumerable.Range(slot, copies).All(i => string.Equals(importedName(i), name, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        for (int i = 0; i < copies; i++) linked[slot + i] = (path, i);
+                        slot += copies - 1;
+                        extra -= copies - 1;
+                    }
+                }
+            }
+            if (extra != 0)
+            {
+                Array.Clear(linked, 0, count);
+                return Enumerable.Repeat("", count).ToArray();
             }
             return programs;
         }

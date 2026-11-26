@@ -1,0 +1,269 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Fieldwork.WebShaderBridge.Editor;
+
+namespace Fieldwork.WebShaderBridge.Tests
+{
+    public class ReviewRegressionTests
+    {
+        string dir;
+        const string Prefix = "Hidden/WebShaderBridge/Review/";
+        const string Raster = "float4 V(float4 p : POSITION) : SV_POSITION { return p; }\n" +
+            "float4 F() : SV_Target { return 1; }\n";
+
+        [SetUp]
+        public void SetUp()
+        {
+            dir = "Assets/Review-" + Guid.NewGuid().ToString("N");
+            Directory.CreateDirectory(dir);
+            AssetDatabase.Refresh();
+        }
+
+        [TearDown]
+        public void TearDown() => AssetDatabase.DeleteAsset(dir);
+
+        static string Pass(string pragmas = "", string functions = Raster, string tags = "") =>
+            "Pass { Name \"COLOR\" " + tags + "\nCGPROGRAM\n#pragma vertex V\n#pragma fragment F\n" +
+            pragmas + "\n" + functions + "ENDCG\n}\n";
+
+        Shader Import(string name, string passes, string fallback = "Off")
+        {
+            string path = dir + "/" + name + ".shader";
+            File.WriteAllText(path, "Shader \"" + Prefix + name + "\" { SubShader {\n" + passes + "}\nFallback " + fallback + "\n}");
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            return AssetDatabase.LoadAssetAtPath<Shader>(path);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DuplicateUsePassChecksTheSelectedDonorKeywords(bool expensiveFirst)
+        {
+            string Group(string key, bool expensive) => Pass("#pragma multi_compile _ " + key +
+                (expensive ? "\n#pragma target 4.5 " + key : ""));
+            Import("Donor", Group("FIRST", expensiveFirst) + Group("LAST", !expensiveFirst));
+            var consumer = Import("Linked", "UsePass \"" + Prefix + "Donor/COLOR\"\n");
+            using var compiler = new WebCompiler(false);
+            var keys = new[] { expensiveFirst ? "FIRST" : "LAST" };
+            Assert.IsNull(compiler.Check(consumer, new[] { expensiveFirst ? "LAST" : "FIRST" }));
+            int slots = ShaderUtil.GetShaderData(consumer).GetSerializedSubshader(0).PassCount;
+            if (slots == 2)
+            {
+                Assert.IsNull(compiler.Check(consumer, keys, expensiveFirst ? 1 : 0));
+                StringAssert.Contains("higher shader target", compiler.Check(consumer, keys, expensiveFirst ? 0 : 1));
+            }
+            string issue = compiler.Check(consumer, keys);
+            if (slots == 1 && expensiveFirst) Assert.IsNull(issue);
+            else
+            {
+                Assert.IsNotNull(issue, "The selected COLOR pass requires a higher target for " + keys[0]);
+                StringAssert.Contains("higher shader target", issue);
+            }
+        }
+
+        [TestCase("geometry")]
+        [TestCase("tessellation")]
+        public void HardwareOnlyPassUsesAuthoredRasterFallback(string stage)
+        {
+            var raster = Import("Raster", Pass());
+            string pragmas = stage == "geometry" ? "#pragma geometry G" : "#pragma hull H\n#pragma domain D";
+            string functions = stage == "geometry" ? Raster +
+                "[maxvertexcount(3)] void G(triangle float4 v[3] : SV_POSITION, inout TriangleStream<float4> s) " +
+                "{ s.Append(v[0]); s.Append(v[1]); s.Append(v[2]); }\n" :
+                "struct P { float4 pos : INTERNALTESSPOS; }; struct T { float e[3] : SV_TessFactor; float i : SV_InsideTessFactor; };\n" +
+                "P V(float4 p : POSITION) { P v; v.pos=p; return v; }\n" +
+                "T Factors(InputPatch<P,3> p) { T t; t.e[0]=t.e[1]=t.e[2]=t.i=1; return t; }\n" +
+                "[domain(\"tri\")][partitioning(\"integer\")][outputtopology(\"triangle_cw\")][outputcontrolpoints(3)][patchconstantfunc(\"Factors\")]\n" +
+                "P H(InputPatch<P,3> p, uint i : SV_OutputControlPointID) { return p[i]; }\n" +
+                "[domain(\"tri\")] float4 D(T t, const OutputPatch<P,3> p, float3 b : SV_DomainLocation) : SV_POSITION " +
+                "{ return p[0].pos*b.x+p[1].pos*b.y+p[2].pos*b.z; }\nfloat4 F() : SV_Target { return 1; }\n";
+            var shader = Import("Hardware", Pass(pragmas, functions), "\"" + raster.name + "\"");
+            var selected = new HashSet<string>();
+            using var compiler = new WebCompiler(false);
+            Assert.IsNull(compiler.Check(shader, Array.Empty<string>(), selectedFallbacks: selected));
+            CollectionAssert.Contains(selected, raster.name);
+        }
+
+        [Test]
+        public void RasterCompilerErrorSurvivesAuthoredFallback()
+        {
+            var raster = Import("Raster", Pass());
+            var broken = Import("Broken", Pass("", "#if defined(SHADER_API_GLES3)\n#error REVIEW_RASTER_ERROR\n#endif\n" + Raster),
+                "\"" + raster.name + "\"");
+            var selected = new HashSet<string>();
+            using var compiler = new WebCompiler(false);
+            StringAssert.Contains("REVIEW_RASTER_ERROR", compiler.Check(broken, Array.Empty<string>(), selectedFallbacks: selected));
+            Assert.IsEmpty(selected);
+        }
+
+#if FIELDWORK_TEST_URP
+        RenderPipelineAsset Pipeline(ScriptableObject feature)
+        {
+            var renderer = ScriptableObject.CreateInstance("UniversalRendererData");
+            AssetDatabase.CreateAsset(renderer, dir + "/Renderer.asset");
+            AssetDatabase.AddObjectToAsset(feature, renderer);
+            using var data = new SerializedObject(renderer);
+            var list = data.FindProperty("m_RendererFeatures");
+            list.arraySize = 1;
+            list.GetArrayElementAtIndex(0).objectReferenceValue = feature;
+            data.ApplyModifiedPropertiesWithoutUndo();
+            var type = Type.GetType("UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset, Unity.RenderPipelines.Universal.Runtime", true);
+            var pipeline = (RenderPipelineAsset)type.GetMethod("Create", new[] { renderer.GetType().BaseType }).Invoke(null, new object[] { renderer });
+            AssetDatabase.CreateAsset(pipeline, dir + "/Pipeline.asset");
+            AssetDatabase.SaveAssets();
+            return pipeline;
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ActiveCustomFeatureProtectsOriginalShaderWhenMaterialIsReplaced(bool builtIn)
+        {
+            var shader = builtIn ? Shader.Find("Unlit/Color") : Import("Feature", Pass("#pragma multi_compile _ FEATURE_TINT", tags: "Tags { \"LightMode\"=\"CustomBlit\" }"));
+            var fallback = Import("Fallback", Pass());
+            var material = new Material(shader);
+            AssetDatabase.CreateAsset(material, dir + "/Replaced.mat");
+            var feature = ScriptableObject.CreateInstance("BridgeShaderConsumer");
+            var pipeline = Pipeline(feature);
+            using var data = new SerializedObject(feature);
+            var renderer = AssetDatabase.LoadAssetAtPath<ScriptableObject>(dir + "/Renderer.asset");
+            var dormant = ScriptableObject.CreateInstance("BridgeShaderConsumer");
+            AssetDatabase.AddObjectToAsset(dormant, renderer);
+            var unused = Import("Dormant", Pass());
+            using var disabled = new SerializedObject(dormant);
+            disabled.FindProperty("m_Active").boolValue = false;
+            disabled.FindProperty("effect").objectReferenceValue = unused;
+            disabled.ApplyModifiedPropertiesWithoutUndo();
+            using var rendererData = new SerializedObject(renderer);
+            var siblings = rendererData.FindProperty("m_RendererFeatures");
+            siblings.arraySize = 2;
+            siblings.GetArrayElementAtIndex(1).objectReferenceValue = dormant;
+            rendererData.ApplyModifiedPropertiesWithoutUndo();
+            data.FindProperty("effect").objectReferenceValue = shader;
+            data.FindProperty("owner").objectReferenceValue = renderer;
+            data.ApplyModifiedPropertiesWithoutUndo();
+            var settings = BridgeSettings.instance;
+            var rule = new FallbackRule { material = material, fallback = fallback, alwaysUseOnWeb = true };
+            var previous = GraphicsSettings.defaultRenderPipeline;
+            try
+            {
+                GraphicsSettings.defaultRenderPipeline = pipeline;
+                settings.dynamicRoots.Add(material);
+                settings.fallbacks.Add(rule);
+                foreach (bool active in new[] { false, true })
+                {
+                    data.FindProperty("m_Active").boolValue = active;
+                    data.ApplyModifiedPropertiesWithoutUndo();
+                    var run = Audit.Run(Array.Empty<string>(), true, false);
+                    var uses = run.programs[shader];
+                    Assert.IsNotEmpty(uses.replaced, run.Text);
+                    Assert.IsEmpty(run.errors, run.Text);
+                    Assert.AreEqual(active, uses.preserveOriginals, run.Text);
+                    Assert.IsFalse(run.programs.ContainsKey(unused), run.Text);
+                }
+            }
+            finally
+            {
+                settings.dynamicRoots.Remove(material);
+                settings.fallbacks.Remove(rule);
+                GraphicsSettings.defaultRenderPipeline = previous;
+            }
+        }
+
+        [TestCase("Resources")]
+        [TestCase("Preloaded")]
+        [TestCase("Dynamic")]
+        [TestCase("Renderer")]
+        [TestCase("Scene")]
+        [TestCase("OverriddenPrefab")]
+        public void ExplicitFeaturePassRespectsMaterialDrawContext(string source)
+        {
+            var shader = Import("Fullscreen", Pass(tags: "Tags { \"LightMode\"=\"CustomFullscreen\" }"));
+            var material = new Material(shader);
+            string folder = source == "Resources" ? dir + "/Resources" : dir;
+            Directory.CreateDirectory(folder);
+            AssetDatabase.Refresh();
+            AssetDatabase.CreateAsset(material, folder + "/Effect.mat");
+            var feature = ScriptableObject.CreateInstance("FullScreenPassRendererFeature");
+            var pipeline = Pipeline(feature);
+            using var data = new SerializedObject(feature);
+            data.FindProperty("passMaterial").objectReferenceValue = material;
+            data.FindProperty("passIndex").intValue = 0;
+            data.ApplyModifiedPropertiesWithoutUndo();
+            var preloaded = PlayerSettings.GetPreloadedAssets();
+            var settings = BridgeSettings.instance;
+            var previous = GraphicsSettings.defaultRenderPipeline;
+            UnityEngine.Object dynamicRoot = material;
+            var scenes = Array.Empty<string>();
+            try
+            {
+                GraphicsSettings.defaultRenderPipeline = pipeline;
+                if (source == "Preloaded") PlayerSettings.SetPreloadedAssets(preloaded.Append(material).ToArray());
+                if (source == "Renderer")
+                {
+                    var mesh = new GameObject("Mesh", typeof(MeshRenderer));
+                    try
+                    {
+                        mesh.GetComponent<Renderer>().sharedMaterial = material;
+                        dynamicRoot = PrefabUtility.SaveAsPrefabAsset(mesh, dir + "/Mesh.prefab");
+                    }
+                    finally { UnityEngine.Object.DestroyImmediate(mesh); }
+                }
+                if (source == "Scene")
+                {
+                    string package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(WebBuild).Assembly).resolvedPath;
+                    string template = File.ReadAllText(Path.Combine(package, "Samples~/Color Cards/ColorCards.unity"));
+                    string guid = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(material));
+                    scenes = new[] { dir + "/Renderer.unity" };
+                    File.WriteAllText(scenes[0], System.Text.RegularExpressions.Regex.Replace(template,
+                        @"(fileID: 2100000, guid: )[a-f0-9]{32}", m => m.Groups[1].Value + guid));
+                    AssetDatabase.ImportAsset(scenes[0], ImportAssetOptions.ForceSynchronousImport);
+                }
+                if (source == "OverriddenPrefab")
+                {
+                    var mesh = new GameObject("Template", typeof(MeshRenderer));
+                    GameObject prefab;
+                    try
+                    {
+                        mesh.GetComponent<MeshRenderer>().sharedMaterial = material;
+                        prefab = PrefabUtility.SaveAsPrefabAsset(mesh, dir + "/Template.prefab");
+                    }
+                    finally { UnityEngine.Object.DestroyImmediate(mesh); }
+                    AssetDatabase.TryGetGUIDAndLocalFileIdentifier(prefab.GetComponent<MeshRenderer>(), out string id, out long rendererId);
+                    AssetDatabase.TryGetGUIDAndLocalFileIdentifier(prefab.transform, out _, out long transformId);
+                    scenes = new[] { dir + "/Override.unity" };
+                    File.WriteAllText(scenes[0], "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!1001 &1001\nPrefabInstance:\n" +
+                        "  serializedVersion: 2\n  m_Modification:\n    serializedVersion: 3\n    m_TransformParent: {fileID: 0}\n" +
+                        "    m_Modifications:\n    - target: {fileID: " + rendererId + ", guid: " + id + ", type: 3}\n" +
+                        "      propertyPath: m_Materials.Array.data[0]\n      value: \n      objectReference: {fileID: 0}\n" +
+                        "  m_SourcePrefab: {fileID: 100100000, guid: " + id + ", type: 3}\n--- !u!4 &1002 stripped\nTransform:\n" +
+                        "  m_CorrespondingSourceObject: {fileID: " + transformId + ", guid: " + id + ", type: 3}\n" +
+                        "  m_PrefabInstance: {fileID: 1001}\n  m_PrefabAsset: {fileID: 0}\n" +
+                        "--- !u!1660057539 &9223372036854775807\nSceneRoots:\n  m_ObjectHideFlags: 0\n  m_Roots:\n  - {fileID: 1002}\n");
+                    AssetDatabase.ImportAsset(scenes[0], ImportAssetOptions.ForceSynchronousImport);
+                    var scene = UnityEditor.SceneManagement.EditorSceneManager.OpenPreviewScene(scenes[0]);
+                    try { Assert.IsNull(scene.GetRootGameObjects().Single().GetComponent<MeshRenderer>().sharedMaterial); }
+                    finally { UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene); }
+                }
+                if (source == "Dynamic" || source == "Renderer") settings.dynamicRoots.Add(dynamicRoot);
+                var inv = Inventory.Collect(scenes, false);
+                CollectionAssert.Contains(inv.featurePasses[material], 0);
+                var audit = Audit.Run(scenes, false, false);
+                bool ordinaryDraw = source == "Renderer" || source == "Scene";
+                Assert.AreEqual(ordinaryDraw, audit.unresolved.Contains(material), audit.Text);
+                if (ordinaryDraw) StringAssert.Contains("no color pass", audit.Text);
+            }
+            finally
+            {
+                settings.dynamicRoots.Remove(dynamicRoot);
+                if (source == "Preloaded") PlayerSettings.SetPreloadedAssets(preloaded);
+                GraphicsSettings.defaultRenderPipeline = previous;
+            }
+        }
+#endif
+    }
+}

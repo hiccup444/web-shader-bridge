@@ -84,11 +84,65 @@ ENDCG
 for name,opening in cases.items():
     (a/"Cases"/(name+".shader")).write_text(common.replace("NAME",name).replace("BODY",opening+"\n#pragma only_renderers d3d11\n#endif")
         .replace("COLOR","1,0").replace("FALLBACK",'Fallback "Fieldwork/Conditional/Green"'))
+fallback = 'Fallback "Fieldwork/Conditional/Green"'
+geometry = common.replace("NAME", "Geometry").replace("COLOR", "1,0").replace("FALLBACK", fallback)
+geometry = geometry.replace("BODY", "#pragma geometry G").replace("float4 Frag",
+    "[maxvertexcount(3)] void G(triangle v2f_img v[3], inout TriangleStream<v2f_img> s) "
+    "{ s.Append(v[0]); s.Append(v[1]); s.Append(v[2]); }\nfloat4 Frag")
+(a / "Cases/Geometry.shader").write_text(geometry)
+tess = geometry.replace("/Geometry", "/Tessellation").replace("#pragma geometry G", "#pragma hull Hull\n#pragma domain Domain")
+start, end = tess.index("[maxvertexcount"), tess.index("float4 Frag")
+tess = tess[:start] + """
+struct T { float edge[3] : SV_TessFactor; float inside : SV_InsideTessFactor; };
+T Factors(InputPatch<v2f_img,3> v) { T t; t.edge[0]=t.edge[1]=t.edge[2]=t.inside=1; return t; }
+[domain("tri")][partitioning("integer")][outputtopology("triangle_cw")][outputcontrolpoints(3)][patchconstantfunc("Factors")]
+v2f_img Hull(InputPatch<v2f_img,3> v, uint i : SV_OutputControlPointID) { return v[i]; }
+[domain("tri")] v2f_img Domain(T t, const OutputPatch<v2f_img,3> v, float3 b : SV_DomainLocation)
+{ v2f_img o; o.pos = v[0].pos*b.x + v[1].pos*b.y + v[2].pos*b.z; o.uv = 0; return o; }
+""" + tess[end:]
+(a / "Cases/Tessellation.shader").write_text(tess)
+donor = common.replace("NAME", "DuplicateDonor").replace("FALLBACK", "Fallback Off")
+body = donor[donor.index("Pass {"):donor.index("} }") + 1].replace("Pass {", 'Pass { Name "COLOR" Cull Off ZWrite Off ZTest Always Blend One One')
+first = body.replace("BODY", "#pragma multi_compile _ FIRST").replace("float4(COLOR", "float4(0,1")
+last = body.replace("BODY", "#pragma multi_compile _ LAST").replace("return float4(COLOR, 0, 1);",
+    "\n#ifdef LAST\nreturn float4(1,0,0,1);\n#else\nreturn float4(0,0,1,1);\n#endif\n")
+(a / "DuplicateDonor.shader").write_text('Shader "Fieldwork/Conditional/DuplicateDonor" { SubShader {\n' + first + last + " } }")
+(a / "Cases/Duplicate.shader").write_text('Shader "Fieldwork/Conditional/Duplicate" { SubShader { UsePass "Fieldwork/Conditional/DuplicateDonor/COLOR" } }')
+extra = {"Geometry": "fallback", "Tessellation": "fallback", "Duplicate": "primary"}
 (a/"ConditionalPlayer.cs").write_text('''using UnityEngine;
 using System.Collections;
 public class ConditionalPlayer : MonoBehaviour
 {
     public Material[] materials;
+    static Color32 DrawMesh(Material material, RenderTexture target, Texture2D sample)
+    {
+        var cameraObject=new GameObject("Mesh pass camera");
+        var camera=cameraObject.AddComponent<Camera>();
+        camera.enabled=false;
+        camera.clearFlags=CameraClearFlags.SolidColor;
+        camera.backgroundColor=Color.black;
+        camera.cullingMask=1<<29;
+        camera.orthographic=true;
+        camera.orthographicSize=1;
+        camera.transform.position=new Vector3(0,0,-2);
+        camera.targetTexture=target;
+        var meshObject=new GameObject("Mesh pass probe",typeof(MeshFilter),typeof(MeshRenderer));
+        meshObject.layer=29;
+        var mesh=new Mesh();
+        mesh.vertices=new[]{new Vector3(-1,-1,0),new Vector3(1,-1,0),new Vector3(0,1,0)};
+        mesh.triangles=new[]{0,1,2};
+        mesh.RecalculateBounds();
+        meshObject.GetComponent<MeshFilter>().sharedMesh=mesh;
+        meshObject.GetComponent<MeshRenderer>().sharedMaterial=material;
+        camera.Render();
+        RenderTexture.active=target;
+        sample.ReadPixels(new Rect(8,8,1,1),0,0);
+        var color=sample.GetPixels32()[0];
+        camera.targetTexture=null;
+        Destroy(cameraObject); Destroy(meshObject); Destroy(mesh);
+        return color;
+    }
+
     IEnumerator Start()
     {
         yield return new WaitForSecondsRealtime(1);
@@ -97,14 +151,30 @@ public class ConditionalPlayer : MonoBehaviour
         {
             var rt=RenderTexture.GetTemporary(16,16,0);
             var old=RenderTexture.active;
-            Graphics.Blit(Texture2D.whiteTexture,rt,m,0);
-            RenderTexture.active=rt;
             var read=new Texture2D(1,1);
-            read.ReadPixels(new Rect(8,8,1,1),0,0);
-            Color32 c=read.GetPixels32()[0];
-            string outcome=c.r>250 && c.g<3 && c.b<3?"primary":c.g>250 && c.r<3 && c.b<3?"fallback":"other";
-            ok &= outcome!="other";
-            Debug.Log("COND READ "+m.name+" "+outcome);
+            int count=m.name=="Duplicate"?m.passCount:1;
+            for (int i=0;i<count;i++)
+            {
+                RenderTexture.active=rt; GL.Clear(true,true,Color.black);
+                Graphics.Blit(Texture2D.whiteTexture,rt,m,i);
+                RenderTexture.active=rt;
+                read.ReadPixels(new Rect(8,8,1,1),0,0);
+                Color32 c=read.GetPixels32()[0];
+                string outcome=c.r>250 && c.g<3 && c.b<3?"primary":c.g>250 && c.r<3 && c.b<3?"fallback":"other";
+                ok &= outcome!="other";
+                if (m.name=="Duplicate")
+                {
+                    Debug.Log("USEPASS_PIXEL "+i+" "+c);
+                    ok &= i==count-1?outcome=="primary":outcome=="fallback";
+                }
+                if (i==count-1) Debug.Log("COND READ "+m.name+" "+outcome);
+            }
+            if (m.name=="Duplicate")
+            {
+                var meshColor=DrawMesh(m,rt,read);
+                Debug.Log("USEPASS_MESH "+meshColor);
+                ok &= meshColor.r>250 && meshColor.b<3 && (count==1?meshColor.g<3:meshColor.g>250);
+            }
             Destroy(read); RenderTexture.active=old; RenderTexture.ReleaseTemporary(rt);
         }
         Debug.Log("COND_NATIVE "+(ok?"PASS ":"FAIL ")+SystemInfo.graphicsDeviceType);
@@ -129,6 +199,7 @@ public static class ConditionalBuild
             var shader=AssetDatabase.LoadAssetAtPath<Shader>(path.Replace('\\\\','/'));
             var mat=new Material(shader);
             if ((shader.name.EndsWith("/LocalOn") || shader.name.EndsWith("/MultiOn"))) mat.EnableKeyword("FLAG");
+            if (shader.name.EndsWith("/Duplicate")) mat.EnableKeyword("LAST");
             AssetDatabase.CreateAsset(mat, Path.ChangeExtension(path,"mat"));
             return mat;
         }).ToArray();
@@ -171,7 +242,7 @@ public static class ConditionalReview
         {
             var shader=AssetDatabase.LoadAssetAtPath<Shader>(f.Replace('\\\\','/'));
             var selected=new HashSet<string>();
-            var issue=compiler.Check(shader,shader.name.EndsWith("/LocalOn") || shader.name.EndsWith("/MultiOn") ? new[]{"FLAG"} : Array.Empty<string>(),selectedFallbacks:selected);
+            var issue=compiler.Check(shader,shader.name.EndsWith("/LocalOn") || shader.name.EndsWith("/MultiOn") ? new[]{"FLAG"} : shader.name.EndsWith("/Duplicate") ? new[]{"LAST"} : Array.Empty<string>(),selectedFallbacks:selected);
             rows.Add(Path.GetFileNameWithoutExtension(f)+"\\t"+(issue!=null?"review":selected.Count==0?"primary":"fallback"));
         }
         File.WriteAllLines("condition-audit.tsv",rows);
@@ -181,12 +252,12 @@ public static class ConditionalReview
 unity("ConditionalReview.Run")
 readback={l.split()[2]:l.split()[3] for l in (p/"browser.log").read_text().splitlines() if l.startswith("COND READ ")}
 review=dict(l.split("\t") for l in (p/"condition-audit.tsv").read_text().splitlines())
-assert set(readback)==set(cases)|{"Green"} and set(review)==set(readback)
+assert set(readback)==set(cases)|set(extra)|{"Green"} and set(review)==set(readback)
 assert readback["Green"]=="fallback" and review["Green"]=="primary"
-out={name:dict(browser=readback[name],audit=review[name]) for name in sorted(cases)}
+out={name:dict(browser=readback[name],audit=review[name]) for name in sorted(set(cases) | set(extra))}
 assert sha256((p/"Packages"/archive.name).read_bytes()).hexdigest() == digest
-record=dict(archive_sha256=digest,editor="6000.0.65f1",native_player_has_bridge=False,green_control_drawn=True,conditions=out)
+record=dict(archive_sha256=digest,editor="6000.0.65f1",native_player_has_bridge=False,green_control_drawn=True,conditions=out, duplicate_pass_pixels=[line for line in (p/"browser.log").read_text().splitlines() if line.startswith(("USEPASS_PIXEL ", "USEPASS_MESH "))])
 (d/"conditional-native.json").write_text(json.dumps(record,indent=2))
 print(json.dumps(out),flush=True)
-if any(row["browser"] != row["audit"] for row in out.values()):
+if any(row["browser"] != row["audit"] for row in out.values()) or any(readback[k] != v for k, v in extra.items()):
     raise SystemExit("The audit disagrees with the native WebGL player.")

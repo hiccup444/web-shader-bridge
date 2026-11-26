@@ -1,0 +1,23 @@
+{
+  "name": "Fieldwork.WebShaderBridge.URP.Tests",
+  "references": [
+    "Unity.RenderPipelines.Universal.Runtime",
+    "Unity.RenderPipelines.Core.Runtime"
+  ],
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "defineConstraints": [
+    "FIELDWORK_TEST_URP"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.unity.render-pipelines.universal",
+      "expression": "17.0.0",
+      "define": "FIELDWORK_TEST_URP"
+    }
+  ]
+}

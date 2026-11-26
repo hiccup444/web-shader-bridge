@@ -7,12 +7,12 @@ Review materials for a WebGL 2 player in Unity 6.0 LTS. The package compiles mat
 Open Package Manager from Unity's **Window** menu. Choose **+ > Install package from git URL**, paste the URL below, and click **Install**.
 
 ```text
-https://github.com/hiccup444/web-shader-bridge.git?path=/Packages/com.fieldwork.web-shader-bridge#v0.2.3
+https://github.com/hiccup444/web-shader-bridge.git?path=/Packages/com.fieldwork.web-shader-bridge#v0.2.4
 ```
 
 To upgrade a project that used the old repository-root URL, replace the URL for `com.fieldwork.web-shader-bridge` in `Packages/manifest.json` with the one above.
 
-To install from a file, download the [0.2.3 tarball](https://github.com/hiccup444/web-shader-bridge/raw/refs/heads/main/Releases~/0.2.3/com.fieldwork.web-shader-bridge-0.2.3.tgz) and choose **Install package from tarball** in the same menu.
+To install from a file, download the [0.2.4 tarball](https://github.com/hiccup444/web-shader-bridge/raw/refs/heads/main/Releases~/0.2.4/com.fieldwork.web-shader-bridge-0.2.4.tgz) and choose **Install package from tarball** in the same menu.
 
 ## Try one shader
 
@@ -47,7 +47,7 @@ If Unity's Windows vertex importer rejects a converted shader for using too many
 
 A shader that samples an unbound integer texture can compile and still draw black. Preview reports the active sampler. For VRC Light Volumes, **Use unclustered Web lighting** selects the library's own light loop. For a project-specific optional 2D integer texture, the preview can offer to replace its `Load` calls with zero. Choose that option only when the Web version can discard that texture's values, including values bound by scripts.
 
-Geometry, tessellation, GPU buffers and compute-driven effects can need a different implementation. Choose a raster fallback or supply the effect in project code. For a compute dispatch, implement and test the CPU or raster path before registering the compute asset under **Guarded Compute**. Shader Graph assets run through the compiler in their imported form. A graph that uses Scene Color or Scene Depth can also need camera textures from URP.
+When geometry or tessellation makes a subshader unavailable on WebGL 2, the audit checks the shader's declared raster fallback. Geometry, tessellation, GPU buffers and compute-driven effects can need a different implementation. Choose a raster fallback or supply the effect in project code. For a compute dispatch, implement and test the CPU or raster path before registering the compute asset under **Guarded Compute**. Shader Graph assets run through the compiler in their imported form. A graph that uses Scene Color or Scene Depth can also need camera textures from URP.
 
 ## Build coverage
 
@@ -64,7 +64,7 @@ Geometry, tessellation, GPU buffers and compute-driven effects can need a differ
 
 The bridge loads approved original and replacement material assets before the first scene's Awake and updates the shared player instances. This keeps serialized and Resources references consistent. The table holds those materials and their dependencies for the player lifetime. Use project-specific loading for large streamed libraries. Code that reads materials in another BeforeSceneLoad callback has no defined initialization order relative to the bridge.
 
-For URP, each enabled Web quality level needs a configured renderer with a drawable color pass. The Universal Renderer accepts forward passes, the 2D Renderer accepts `Universal2D`, and both accept untagged or `SRPDefaultUnlit` passes. The audit follows scene camera renderer selections and culling masks. Enabled Full Screen Pass and Render Objects features use their selected pass index. If a script enables a feature or changes its material at runtime, preview that material with **Draw by pass index** and test it in the player.
+For URP, each enabled Web quality level needs a configured renderer with a drawable color pass. The Universal Renderer accepts forward passes, the 2D Renderer accepts `Universal2D`, and both accept untagged or `SRPDefaultUnlit` passes. The audit follows scene camera renderer selections and culling masks. Enabled Full Screen Pass and Render Objects features use their selected pass index. Resources, Preloaded Assets and Dynamic Roots include a material in the audit. A renderer that actually draws that material adds a color-pass check. For shaders referenced directly by active custom features, the bridge preserves the variants Unity supplies to the build, even when a material using the shader has a replacement. Add runtime-only shader feature combinations to a preloaded Shader Variant Collection. If a script enables a feature or changes its material at runtime, preview that material with **Draw by pass index** and test it in the player.
 
 Windows imports an empty table and uses the original shaders. Canceling an audit discards its preview. Apply atomically replaces one generated plan. Applying after a rule or root is removed drops obsolete entries and their imported subassets. Shader inputs, active keywords and mapping changes can require another approval. Edits to matching material values update the replacement on import. After upgrading from 0.1, preview and apply the existing mappings once.
 
@@ -90,4 +90,4 @@ The left card is green and keeps its original shader. The blue center card uses 
 
 Add `com.fieldwork.web-shader-bridge` to the project's `testables` array in `Packages/manifest.json`. Install Unity Test Framework, switch to Web, and run **Fieldwork.WebShaderBridge.Editor.Tests** in Edit Mode. For release testing from a repository checkout, see the [verification fixtures](Verification~/README.md).
 
-See [compatibility and release checks](Packages/com.fieldwork.web-shader-bridge/Documentation~/Compatibility.md).
+See the [0.2.4 verification report](Releases~/0.2.4/Verification.md) and [compatibility notes](Packages/com.fieldwork.web-shader-bridge/Documentation~/Compatibility.md).

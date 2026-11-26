@@ -20,7 +20,7 @@ If a shader already has a declared fallback, single-asset Preview can show a pro
 
 ## Release scope
 
-The release baseline is Unity 6000.0.65f1 with Built-in or URP 17.0.4 on Windows x64. The [0.2.1 verification](../0.2.1/Verification.md) records the earlier artifact's 1,060 corpus decisions, its Unity 6000.3.17f1 / URP 17.3.0 checks, and the pinned Poiyomi, Mochie, UniVRM, lilToon and TextMesh Pro comparisons. It also documents the upstream NiloCat Windows LOD include issue and the limits of full lilToon on a 32-texture device.
+The release baseline is Unity 6000.0.65f1 with Built-in or URP 17.0.4 on Windows x64. The [0.2.1 verification](../0.2.1/Verification.md) records the earlier artifact's 1,060 compiler fixture decisions, its Unity 6000.3.17f1 / URP 17.3.0 checks, and the pinned Poiyomi, Mochie, UniVRM, lilToon and TextMesh Pro comparisons. It also documents the upstream NiloCat Windows LOD include issue and the limits of full lilToon on a 32-texture device.
 
 ## Recorded release checks
 
@@ -32,17 +32,11 @@ The combined fixture also built its own independent WebGL player and checked all
 | --- | --- |
 | Fresh Built-in sample | tarball installed, Color Cards imported and plan approved, 59 Edit Mode tests passed, missing fallback rejected, compiler failure rejected, build interrupted and recovered, WebGL player built, repeat WebGL build passed, Windows player built, Windows player confirmed original shaders, Chrome passed, card pixels matched, Firefox passed |
 | Fresh URP 17.0.4 sample | tarball installed, Color Cards imported and plan approved, 61 Edit Mode tests passed, missing fallback rejected |
-| Built-in shader gallery | corpus matched |
-| URP 17.0.4 shader gallery | corpus matched |
+| Built-in shader gallery | material plans verified, WebGL and Windows players built, Chrome passed, Firefox passed |
+| URP 17.0.4 shader gallery | material plans verified, WebGL and Windows players built, Chrome passed, Firefox passed |
 | Unity 6000.3.17f1 / URP 17.3.0 | 61 Edit Mode tests passed, material plans verified |
 | Built-in community materials | community matrix matched, material plans verified, WebGL player built |
 | URP community materials | community matrix matched, material plans verified, WebGL player built, Chrome passed, Firefox passed |
-
-The compiler fixtures matched 284 recorded case expectations. The evidence archive contains the individual shader and variant decisions.
-
-The URP 17.0.4 shader gallery stress rerun had matched 240 of 432 cases at the time of this report.
-
-The Built-in shader gallery stress rerun had matched 256 of 344 cases at the time of this report.
 
 Deliberately changing the Triplanar fixture made corpus return a failure.
 
@@ -61,5 +55,19 @@ URP 17.0.4 rendered all three sample colors correctly in Chrome after the upgrad
 An independent Sol 6.2 review tested upstream lilToon. Preview reported 42 and 50 compiled fragment texture units on full opaque passes and 46 and 54 on cutout. The Lite materials passed the texture check. The review verified explicit color and main texture mappings for opaque, cutout and tessellation materials.
 
 The mapped lilToon materials and authored Lite conversion matched all four reference renders. Changing only the Lite material tint changed 101,724 of 102,400 sampled pixels. The browser still reported ten texture-limit warnings for the original full donor passes.
+
+## Compiler evidence recovered after publication
+
+The original evidence cutoff was November 25, 2026, at 19:59:49 UTC. At that cutoff the stress runs had matched 256 of 344 Built-in cases and 240 of 432 URP cases. The published count of 284 covered the corpus and community suites. The original ZIP's `compiler-cases.tsv` contained only the 47 URP community rows. The original 284-row gate export is included at `historical/cutoff/recorded-cases.tsv`. Its shader, variant and decision fields match the recovered corpus and community reports.
+
+All six completed reports were recovered from the original run directories. The fixture tarballs match the release SHA-256, Unity exited successfully for each report, and all 1,060 distinct compiler rows matched their expectations.
+
+| Compiler suite | Built-in | URP 17.0.4 |
+| --- | --- | --- |
+| Gallery corpus | 58 of 58 | 95 of 95 |
+| Keyword stress | 344 of 344 | 432 of 432 |
+| Community | 84 of 84 | 47 of 47 |
+
+The updated ZIP puts all 1,060 rows and their diagnostics in `compiler-cases.tsv`. It preserves the 47-row original under `historical/cutoff/compiler-cases.tsv`, includes the six raw TSVs and records counts and checksums in `compiler/manifest.json`.
 
 [Download the verification evidence](Verification.zip).

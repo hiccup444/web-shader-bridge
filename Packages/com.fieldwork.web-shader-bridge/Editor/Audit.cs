@@ -133,28 +133,33 @@ namespace Fieldwork.WebShaderBridge.Editor
                     string label = (used ? "" : "Prefab only: ") + path + " (" + material.name + ")\nUsed by " + string.Join(", ", item.Value);
                     inventory.featurePasses.TryGetValue(material, out var passes);
                     inventory.cameraRenderers.TryGetValue(material, out var cameras);
-                    try { InspectMaterial(material, label, used, preview, passes == null || inventory.normalUses.Contains(path) ||
-                        inventory.settingsDraws.Contains(material), passes, cameras: cameras); }
+                    try { InspectMaterial(material, label, used, preview, passes == null || inventory.normalDraws.Contains(material), passes, cameras: cameras); }
                     catch (OperationCanceledException) { throw; }
                     catch (Exception ex) { Problem(used, label + "\n" + ex.Message, material); }
                 }
             }
-            foreach (var shader in shaders.Concat(inventory.shaderPasses.Keys).Where(s => s).Distinct())
+            foreach (var shader in shaders.Concat(inventory.shaderPasses.Keys).Concat(inventory.featureShaders).Where(s => s).Distinct())
             {
                 string path = AssetDatabase.GetAssetPath(shader);
                 graphResources?.Inspect(shader, notes);
                 bool direct = inventory.paths[path].Contains(path) || inventory.directShaders.Contains(path);
                 inventory.shaderPasses.TryGetValue(shader, out var overridePasses);
-                if (covered.Contains(shader) && !direct && overridePasses == null) continue;
+                bool feature = inventory.featureShaders.Contains(shader);
+                if (covered.Contains(shader) && !direct && !feature && overridePasses == null) continue;
                 if (inventory.used.Contains(path))
                 {
                     var uses = Uses(shader);
                     uses.kept.Add(Array.Empty<string>());
-                    if (direct || overridePasses != null) uses.preserveOriginals = true;
+                    if (direct || feature || overridePasses != null) uses.preserveOriginals = true;
                 }
                 var samplers = new HashSet<(string, string)>();
                 var issues = new List<string>();
-                if (direct || overridePasses == null) issues.Add(compiler.Check(shader, Array.Empty<string>(), observed: samplers));
+                if (direct || !feature && overridePasses == null) issues.Add(compiler.Check(shader, Array.Empty<string>(), observed: samplers));
+                if (feature)
+                {
+                    issues.Add(compiler.Check(shader, Array.Empty<string>(), observed: samplers, featureDraw: true));
+                    notes.Add(path + ": a custom renderer feature references this shader. Verify its runtime pass and keyword selections in the player.");
+                }
                 if (overridePasses != null)
                     foreach (int passIndex in overridePasses.OrderBy(i => i))
                         issues.Add(compiler.Check(shader, Array.Empty<string>(), passIndex, observed: samplers));

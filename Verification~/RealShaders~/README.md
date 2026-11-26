@@ -6,7 +6,7 @@ Check out the release tag and open a shell in the repository's `Verification~/Re
 
 ~~~text
 python fetch.py C:/ShaderTests/data
-python verify.py --editor "C:/Program Files/Unity/Hub/Editor/6000.0.65f1/Editor/Unity.exe" --package C:/ShaderTests/com.fieldwork.web-shader-bridge-0.2.3.tgz --data C:/ShaderTests/data --project C:/ShaderTests/urp-gallery --pipeline urp --suite gallery
+python verify.py --editor "C:/Program Files/Unity/Hub/Editor/6000.0.65f1/Editor/Unity.exe" --package C:/ShaderTests/com.fieldwork.web-shader-bridge-0.2.4.tgz --data C:/ShaderTests/data --project C:/ShaderTests/urp-gallery --pipeline urp --suite gallery
 node ../Browser~/smoke.mjs C:/ShaderTests/urp-gallery SHADER_GALLERY
 ~~~
 
