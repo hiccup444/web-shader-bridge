@@ -11,6 +11,8 @@ namespace Fieldwork.WebShaderBridge.Editor
         readonly Dictionary<Material, Shader[]> suggestions = new Dictionary<Material, Shader[]>();
         readonly Dictionary<Material, string> accepted = new Dictionary<Material, string>();
         List<Entry> pending = new List<Entry>();
+        Material[] earlierStandard = Array.Empty<Material>();
+        bool showEarlierStandard;
         Material choosing;
         Shader[] choices = Array.Empty<Shader>();
         bool isPreview, applied, advanced, details, showMappings;
@@ -52,11 +54,13 @@ namespace Fieldwork.WebShaderBridge.Editor
                                 EditorGUILayout.HelpBox("Ready to build. Your Web material plan is up to date.", MessageType.Info);
                                 if (GUILayout.Button("Open Build Profiles")) EditorApplication.ExecuteMenuItem("File/Build Profiles");
                             }
-                            section = GUILayout.Toolbar(section, new[] { "Materials", "Rendering settings" });
+                            int risks = review.qualityFindings.Count(f => f.issueUrl != null);
+                            section = GUILayout.Toolbar(section, new[] { "Materials", risks == 0 ? "Rendering settings" : "Rendering settings (" + risks + " at risk)" });
                             EditorGUILayout.Space();
                             if (section == 0)
                             {
                                 DrawIssues();
+                                if (isPreview) DrawStandardUpgrades();
                                 if (isPreview && pending.Count != 0) DrawChanges();
                                 if (review.errors.Count == 0 && pending.Count == 0 && !applied)
                                     EditorGUILayout.LabelField("No material decisions are pending.", EditorStyles.wordWrappedLabel);
@@ -236,6 +240,9 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (choices.Length == 0) return;
             destination = EditorGUILayout.Popup("Web replacement", destination, choices.Select(s => s.name.Replace("Universal Render Pipeline/", "")).ToArray());
             var rule = FallbackSuggestions.Suggest(material, choices[destination]);
+            if (rule.standardLit) EditorGUILayout.LabelField(StandardLit.Description(material), EditorStyles.wordWrappedLabel);
+            else if (StandardLit.Supports(material, choices[destination]))
+                EditorGUILayout.HelpBox("This material has a custom Standard mode. Choose a rendering mode in its Inspector to translate the surface settings.", MessageType.Warning);
             EditorGUILayout.LabelField("The replacement can change the look. Check transparency, lighting and particles in the player.", EditorStyles.wordWrappedMiniLabel);
             string maps = string.Join(", ", rule.properties.Select(p => p.from == p.to ? p.from : p.from + " to " + p.to)
                 .Concat(rule.keywords.Select(k => k.to)));
@@ -246,8 +253,33 @@ namespace Fieldwork.WebShaderBridge.Editor
             }
             if (GUILayout.Button("Use " + choices[destination].name.Replace("Universal Render Pipeline/", "URP/") + " on Web"))
             {
+                rule.alwaysUseOnWeb = true;
                 UseReplacement(material, rule);
                 GUIUtility.ExitGUI();
+            }
+        }
+
+        void DrawStandardUpgrades()
+        {
+            if (earlierStandard.Length == 0) return;
+            showEarlierStandard = EditorGUILayout.Foldout(showEarlierStandard, "Upgrade earlier Standard replacements (" + earlierStandard.Length + ")", true);
+            if (!showEarlierStandard) return;
+            foreach (var material in earlierStandard)
+            {
+                if (!material) continue;
+                var rules = BridgeSettings.instance.fallbacks;
+                var current = rules.FirstOrDefault(r => r != null && r.material == material) ??
+                    rules.FirstOrDefault(r => r != null && !r.material && r.shader == material.shader);
+                if (current == null || !StandardLit.Supports(material, current.fallback) || !StandardLit.ValidMode(material)) continue;
+                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+                {
+                    EditorGUILayout.LabelField(material.name, EditorStyles.boldLabel);
+                    EditorGUILayout.LabelField("This Web replacement uses the earlier property mapping. " + StandardLit.Description(material), EditorStyles.wordWrappedLabel);
+                    EditorGUILayout.LabelField("Use the Standard material's surface mode, workflow and smoothness in place of any earlier mappings for those settings.", EditorStyles.wordWrappedMiniLabel);
+                    if (!GUILayout.Button("Use Standard surface settings on Web")) continue;
+                    UseReplacement(material, FallbackSuggestions.UpgradeStandard(material, current));
+                    GUIUtility.ExitGUI();
+                }
             }
         }
 
@@ -260,7 +292,6 @@ namespace Fieldwork.WebShaderBridge.Editor
                 OpenRule(null, material);
                 return;
             }
-            rule.alwaysUseOnWeb = true;
             Undo.RecordObject(project, "Choose Web material replacement");
             if (existing.Length == 1) project.fallbacks[project.fallbacks.IndexOf(existing[0])] = rule;
             else project.fallbacks.Add(rule);

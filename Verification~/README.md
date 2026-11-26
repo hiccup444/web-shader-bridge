@@ -60,7 +60,19 @@ Run the URP feature player to verify that replacing a material keeps the origina
 python Feature~/verify.py --editor <Unity.exe> --package <release.tgz> --project <empty-project>
 ~~~
 
-## Pack a release
+## Standard materials and Web Build Profiles
+
+Use a fresh project directory for each command. The material fixture builds eight Built-in Standard replacements and independently configured URP/Lit references. Chrome and Firefox compare their pixels under the same light. A following Windows player checks the original shaders. The fixture also compares the source material files before and after both builds.
+
+```text
+python standard-surfaces.py --editor <Unity-6.0.exe> --package <release.tgz> --project <empty-material-project> --suite materials
+python standard-surfaces.py --editor <Unity-6.0.exe> --package <release.tgz> --project <empty-profile-project> --suite profile
+python standard-surfaces.py --editor <Unity-6.3.exe> --editor-version 6000.3.17f1 --package <release.tgz> --project <another-empty-project> --suite profile
+```
+
+The profile fixture checks shared Web quality on 6.0. On 6.3 it also builds through the active profile, reads its default level in Chrome, and exercises an empty override, a non-default level and a read-only profile.
+
+## Pack a release tarball
 
 From the repository root, archive the committed package directory. Use the version from its `package.json` in the filename.
 

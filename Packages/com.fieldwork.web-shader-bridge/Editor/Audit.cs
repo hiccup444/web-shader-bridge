@@ -366,7 +366,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             }
             var maps = rule?.properties ?? new List<PropertyMap>();
             graphResources?.Inspect(target, notes);
-            var replacement = compiler.BuildMaterial(material, target, maps, rule?.keywords, convert);
+            var replacement = compiler.BuildMaterial(material, target, maps, rule?.keywords, convert, rule?.standardLit == true);
             try
             {
                 var targetKeys = DeclaredKeywords(replacement);
@@ -412,6 +412,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     webOnly = webOnly,
                     optionalTextures = convert && optionalTextures.Length > 0 ? optionalTextures : null,
                     properties = maps,
+                    standardLit = rule?.standardLit == true,
                     keywords = rule?.keywords,
                     inputHash = Recipe.Hash(
                         inputs.Fingerprint(source) + "|" + inputs.Fingerprint(shader) + "|" +

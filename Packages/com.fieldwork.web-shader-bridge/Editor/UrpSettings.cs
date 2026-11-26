@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.Build;
+using UnityEditor.Build.Profile;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
@@ -16,6 +17,8 @@ namespace Fieldwork.WebShaderBridge.Editor
         internal Object asset;
         internal int renderer = -1, feature = -1, value;
         internal string title, reason, field, action;
+        internal string issueUrl;
+        internal UrpFinding alternative;
     }
 
     internal static class UrpSettings
@@ -31,8 +34,8 @@ namespace Fieldwork.WebShaderBridge.Editor
                 yield return Setting("m_SupportsHDR", "HDR is enabled", "A lower precision color buffer can save bandwidth. Bloom and exposure can look different.", "Turn off HDR", 0);
             if (asset.FindProperty("m_MSAA")?.intValue > 1)
                 yield return Setting("m_MSAA", "Multisample anti-aliasing is enabled", "Fewer samples reduce bandwidth at the cost of rougher edges.", "Use one sample", 1);
-            if (asset.FindProperty("m_AdditionalLightShadowsSupported")?.boolValue == true)
-                yield return Setting("m_AdditionalLightShadowsSupported", "Additional lights cast shadows", "Extra shadow maps cost draw calls. The main light can still cast shadows.", "Turn off additional light shadows", 0);
+            bool shadows = asset.FindProperty("m_AdditionalLightShadowsSupported")?.boolValue == true;
+            bool warnedAboutShadows = false;
             var list = asset.FindProperty("m_RendererDataList");
             for (int i = 0; list != null && i < list.arraySize; i++)
             {
@@ -42,7 +45,16 @@ namespace Fieldwork.WebShaderBridge.Editor
                 UrpFinding Renderer(string field, string title, string reason, string action) =>
                     new UrpFinding { pipeline = pipeline, asset = source, renderer = i, field = field, title = title, reason = reason, action = action };
                 var mode = data.FindProperty("m_RenderingMode");
-                if (mode != null && mode.intValue != 0)
+                if (mode?.intValue == 2 && shadows)
+                {
+                    var risk = Renderer("m_RenderingMode", "Forward+ with additional light shadows",
+                        pipeline.name + " / " + source.name + ": Unity reported freezes and missing lit objects on affected Windows Chrome versions. Switch this renderer to Forward to keep shadows, or keep Forward+ and turn off additional light shadows for this quality.", "Use Forward");
+                    risk.issueUrl = "https://issuetracker.unity.com/issues/22047";
+                    risk.alternative = Setting("m_AdditionalLightShadowsSupported", "Keep Forward+ without additional light shadows", "", "Turn off additional light shadows", 0);
+                    warnedAboutShadows = true;
+                    yield return risk;
+                }
+                else if (mode != null && mode.intValue != 0)
                     yield return Renderer("m_RenderingMode", source.name + " requests " + mode.enumDisplayNames[mode.enumValueIndex],
                         "Forward is an alternative for Web. Switching paths changes light selection and can affect renderer features.", "Use Forward");
                 if (data.FindProperty("m_DepthPrimingMode")?.intValue > 0)
@@ -65,6 +77,8 @@ namespace Fieldwork.WebShaderBridge.Editor
                     yield return f;
                 }
             }
+            if (shadows && !warnedAboutShadows)
+                yield return Setting("m_AdditionalLightShadowsSupported", "Additional lights cast shadows", "Extra shadow maps cost draw calls. The main light can still cast shadows.", "Turn off additional light shadows", 0);
         }
 
         internal static IEnumerable<UrpFinding> Volumes(Object profile)
@@ -92,12 +106,27 @@ namespace Fieldwork.WebShaderBridge.Editor
         internal static int[] Levels(RenderPipelineAsset pipeline) => Inventory.WebLevels().Where(i =>
             (QualitySettings.GetRenderPipelineAssetAt(i) ?? GraphicsSettings.defaultRenderPipeline) == pipeline).ToArray();
 
+        static bool OtherProfileUses(string level, Object activeOverride)
+        {
+            foreach (string guid in AssetDatabase.FindAssets("t:BuildProfile"))
+                foreach (var custom in AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GUIDToAssetPath(guid)))
+                {
+                    if (!custom || custom == activeOverride || custom.GetType().Name != "BuildProfileQualitySettings") continue;
+                    using var data = new SerializedObject(custom);
+                    var names = data.FindProperty("m_QualityLevels");
+                    if (names == null || Enumerable.Range(0, names.arraySize).Any(i => names.GetArrayElementAtIndex(i).stringValue == level)) return true;
+                }
+            return false;
+        }
+
         internal static void Apply(UrpFinding finding, int level)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.WebGL || !Levels(finding.pipeline).Contains(level))
                 throw new InvalidOperationException("The active Web quality settings changed. Prepare again.");
-            if (Inventory.ProfileOverride("BuildProfileQualitySettings"))
-                throw new InvalidOperationException("This build profile overrides quality levels. Assign a dedicated Web quality level in the profile, then edit its own pipeline copy in the Inspector.");
+            var custom = Inventory.ProfileOverride("BuildProfileQualitySettings");
+            using var profile = custom ? new SerializedObject(custom) : null;
+            var selected = profile?.FindProperty("m_QualityLevels");
+            var profileDefault = profile?.FindProperty("m_DefaultQualityLevel");
             var quality = QualitySettings.GetQualitySettings();
             using var settings = new SerializedObject(quality);
             var rows = settings.FindProperty("m_QualitySettings");
@@ -135,6 +164,40 @@ namespace Fieldwork.WebShaderBridge.Editor
                 if (property.propertyType == SerializedPropertyType.Boolean ? property.boolValue == (finding.value != 0) : property.intValue == finding.value) return;
             }
             string label = existing.FindPropertyRelative("name").stringValue;
+            var names = QualitySettings.names;
+            string[] selection = null;
+            string defaultName = null;
+            if (custom)
+            {
+                if (selected == null || !selected.isArray || profileDefault == null)
+                    throw new InvalidOperationException("Unity could not read the active profile's quality list. Reopen Build Profiles and prepare again.");
+                selection = selected.arraySize == 0 ? QualitySettings.GetActiveQualityLevelsForPlatform("WebGL").Select(i => names[i]).ToArray() :
+                    Enumerable.Range(0, selected.arraySize).Select(i => selected.GetArrayElementAtIndex(i).stringValue).ToArray();
+                if (selection.Distinct().Count() != selection.Length || selection.Any(n => names.Count(q => q == n) != 1) || !selection.Contains(label))
+                    throw new InvalidOperationException("The active profile has missing or duplicate quality names. Update its Quality list in Build Profiles.");
+                int globalDefault = groups["WebGL"].intValue;
+                string inherited = globalDefault >= 0 && globalDefault < names.Length && selection.Contains(names[globalDefault]) ?
+                    names[globalDefault] : selection[0];
+                defaultName = selected.arraySize == 0 ? inherited : profileDefault.stringValue;
+                if (!string.IsNullOrEmpty(defaultName) && !selection.Contains(defaultName))
+                    throw new InvalidOperationException("Select a default from this profile's Quality list in Build Profiles.");
+            }
+            void CheckWritable(string path)
+            {
+                if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReadOnly) != 0)
+                    throw new IOException("Check out " + path + " before editing its Web quality.");
+            }
+            CheckWritable("ProjectSettings/QualitySettings.asset");
+            if (custom) CheckWritable(AssetDatabase.GetAssetPath(custom));
+            void SaveSettings()
+            {
+                if (custom) AssetDatabase.SaveAssetIfDirty(custom);
+                AssetDatabase.SaveAssetIfDirty(quality);
+                // Project settings can have no asset GUID.
+                if (EditorUtility.IsDirty(quality)) AssetDatabase.SaveAssets();
+                if (EditorUtility.IsDirty(quality) || custom && EditorUtility.IsDirty(custom))
+                    throw new IOException("Unity could not save the Web quality settings. Check the project files are writable.");
+            }
             var otherPlatforms = new HashSet<string>(groups.Keys);
             foreach (BuildTargetGroup group in Enum.GetValues(typeof(BuildTargetGroup)))
             {
@@ -145,10 +208,11 @@ namespace Fieldwork.WebShaderBridge.Editor
                 }
                 catch (ArgumentException) { }
             }
-            otherPlatforms.Remove("WebGL");
+            if (!custom) otherPlatforms.Remove("WebGL");
             var exclusions = existing.FindPropertyRelative("excludedTargetPlatforms");
             bool exclusive = otherPlatforms.All(g => Enumerable.Range(0, exclusions.arraySize)
                 .Any(i => exclusions.GetArrayElementAtIndex(i).stringValue == g));
+            exclusive = exclusive && !groups.Any(g => (custom || g.Key != "WebGL") && g.Value.intValue == level) && !OtherProfileUses(label, custom);
             var created = new List<string>();
             string Copy(Object source)
             {
@@ -160,6 +224,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 created.Add(path);
                 return path;
             }
+            int undo = -1;
             try
             {
                 var pipeline = AssetDatabase.LoadMainAssetAtPath(Copy(finding.pipeline));
@@ -195,24 +260,58 @@ namespace Fieldwork.WebShaderBridge.Editor
                     rows.InsertArrayElementAtIndex(level);
                     rows.MoveArrayElement(level, last);
                     var clone = rows.GetArrayElementAtIndex(last);
-                    var names = new HashSet<string>(QualitySettings.names);
-                    string webName = label + " (Web)";
-                    for (int n = 2; names.Contains(webName); n++) webName = label + " (Web " + n + ")";
+                    string scope = custom ? BuildProfile.GetActiveBuildProfile().name + " Web" : "Web";
+                    string webName = label + " (" + scope + ")";
+                    for (int n = 2; names.Contains(webName); n++) webName = label + " (" + scope + " " + n + ")";
                     clone.FindPropertyRelative("name").stringValue = webName;
                     var excluded = clone.FindPropertyRelative("excludedTargetPlatforms");
                     var others = otherPlatforms.OrderBy(k => k, StringComparer.Ordinal).ToArray();
                     excluded.arraySize = others.Length;
                     for (int i = 0; i < others.Length; i++) excluded.GetArrayElementAtIndex(i).stringValue = others[i];
-                    var original = rows.GetArrayElementAtIndex(level).FindPropertyRelative("excludedTargetPlatforms");
-                    original.InsertArrayElementAtIndex(original.arraySize);
-                    original.GetArrayElementAtIndex(original.arraySize - 1).stringValue = "WebGL";
-                    if (groups["WebGL"].intValue == level) groups["WebGL"].intValue = last;
+                    if (custom)
+                    {
+                        selected.arraySize = selection.Length;
+                        for (int i = 0; i < selection.Length; i++)
+                            selected.GetArrayElementAtIndex(i).stringValue = selection[i] == label ? webName : selection[i];
+                        profileDefault.stringValue = defaultName == label ? webName : defaultName;
+                    }
+                    else
+                    {
+                        var original = rows.GetArrayElementAtIndex(level).FindPropertyRelative("excludedTargetPlatforms");
+                        original.InsertArrayElementAtIndex(original.arraySize);
+                        original.GetArrayElementAtIndex(original.arraySize - 1).stringValue = "WebGL";
+                        if (groups["WebGL"].intValue == level) groups["WebGL"].intValue = last;
+                    }
                     level = last;
                 }
                 rows.GetArrayElementAtIndex(level).FindPropertyRelative("customRenderPipeline").objectReferenceValue = pipeline;
-                settings.ApplyModifiedProperties();
+                foreach (string path in created) AssetDatabase.SaveAssetIfDirty(AssetDatabase.GUIDFromAssetPath(path));
+                Undo.IncrementCurrentGroup();
+                undo = Undo.GetCurrentGroup();
+                Undo.RegisterCompleteObjectUndo(custom ? new Object[] { quality, custom } : new Object[] { quality }, "Update Web quality");
+                settings.ApplyModifiedPropertiesWithoutUndo();
+                profile?.ApplyModifiedPropertiesWithoutUndo();
+                SaveSettings();
                 created.Clear();
-                AssetDatabase.SaveAssets();
+                Undo.CollapseUndoOperations(undo);
+            }
+            catch
+            {
+                if (undo >= 0)
+                {
+                    try
+                    {
+                        Undo.RevertAllDownToGroup(undo);
+                        SaveSettings();
+                    }
+                    catch
+                    {
+                        // Keep copies alive if Unity still has references to them.
+                        created.Clear();
+                        throw;
+                    }
+                }
+                throw;
             }
             finally
             {

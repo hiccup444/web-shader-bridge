@@ -8,4 +8,4 @@ Prepare Built-in and URP materials for a WebGL 2 player in Unity 6.
 
 Right-click a material or Shader Graph and choose **Web Shader Bridge > Preview for WebGL 2** to check one asset. Import **Color Cards** from the package's **Samples** tab for an example.
 
-See the [project guide](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.1/README.md) and [compatibility notes](Documentation~/Compatibility.md).
+See the [project guide](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.2/README.md) and [compatibility notes](Documentation~/Compatibility.md).

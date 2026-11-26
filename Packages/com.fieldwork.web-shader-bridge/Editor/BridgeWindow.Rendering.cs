@@ -16,7 +16,27 @@ namespace Fieldwork.WebShaderBridge.Editor
         {
             if (audit.errors.Any(e => e.Contains("HDRenderPipeline")) && GUILayout.Button("Open Unity's HDRP to URP guide"))
                 Application.OpenURL(UrpSettings.MigrationGuide);
-            foreach (var graph in audit.graphIssues.GroupBy(i => (i.graph, i.material, i.texture)))
+            if (!string.IsNullOrEmpty(settingMessage)) EditorGUILayout.HelpBox(settingMessage, MessageType.Warning);
+            var risks = audit.qualityFindings.Where(f => f.issueUrl != null).ToArray();
+            if (risks.Length != 0) EditorGUILayout.LabelField("Likely to break on affected browsers", EditorStyles.boldLabel);
+            foreach (var item in risks) DrawFinding(item);
+            if (audit.graphIssues.Any(i => i.blocking)) EditorGUILayout.LabelField("Required for this build", EditorStyles.boldLabel);
+            DrawGraphIssues(audit.graphIssues.Where(i => i.blocking));
+            if (audit.graphIssues.Any(i => !i.blocking)) EditorGUILayout.LabelField("Check these camera draws", EditorStyles.boldLabel);
+            DrawGraphIssues(audit.graphIssues.Where(i => !i.blocking));
+            var options = audit.qualityFindings.Where(f => f.issueUrl == null).ToArray();
+            if (options.Length != 0)
+            {
+                showOptions = EditorGUILayout.Foldout(showOptions, "Optional speedups (" + options.Length + ")", true);
+                if (showOptions) foreach (var item in options) DrawFinding(item);
+            }
+            else if (risks.Length == 0 && audit.graphIssues.Count == 0 && !inspected)
+                EditorGUILayout.LabelField("No rendering settings need review.", EditorStyles.wordWrappedLabel);
+        }
+
+        void DrawGraphIssues(IEnumerable<GraphIssue> issues)
+        {
+            foreach (var graph in issues.GroupBy(i => (i.graph, i.material, i.texture)))
             {
                 using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
                 {
@@ -37,23 +57,17 @@ namespace Fieldwork.WebShaderBridge.Editor
                     }
                 }
             }
-            if (!string.IsNullOrEmpty(settingMessage)) EditorGUILayout.HelpBox(settingMessage, MessageType.Warning);
-            if (audit.qualityFindings.Count == 0)
+        }
+
+        void DrawFinding(UrpFinding item)
+        {
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
-                if (audit.graphIssues.Count == 0 && !inspected) EditorGUILayout.LabelField("No rendering settings need review.", EditorStyles.wordWrappedLabel);
-                return;
-            }
-            showOptions = EditorGUILayout.Foldout(showOptions, "Optional performance settings (" + audit.qualityFindings.Count + ")", true);
-            if (!showOptions) return;
-            foreach (var item in audit.qualityFindings)
-            {
-                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
-                {
-                    EditorGUILayout.LabelField(item.title, EditorStyles.boldLabel);
-                    EditorGUILayout.LabelField(item.reason, EditorStyles.wordWrappedLabel);
-                    if (item.pipeline) DrawSettingAction(item);
-                    if (GUILayout.Button("Inspect " + item.asset.name, EditorStyles.linkLabel)) Selection.activeObject = item.asset;
-                }
+                EditorGUILayout.LabelField(item.title, EditorStyles.boldLabel);
+                EditorGUILayout.LabelField(item.reason, EditorStyles.wordWrappedLabel);
+                if (item.issueUrl != null && GUILayout.Button("Unity issue UUM-79248", EditorStyles.linkLabel)) Application.OpenURL(item.issueUrl);
+                if (item.pipeline) DrawSettingAction(item);
+                if (GUILayout.Button("Inspect " + item.asset.name, EditorStyles.linkLabel)) Selection.activeObject = item.asset;
             }
         }
 
@@ -64,9 +78,16 @@ namespace Fieldwork.WebShaderBridge.Editor
             tiers.TryGetValue(finding, out int index);
             index = EditorGUILayout.Popup("Web quality", Mathf.Clamp(index, 0, levels.Length - 1), levels.Select(i => QualitySettings.names[i]).ToArray());
             tiers[finding] = index;
-            if (!GUILayout.Button(finding.action + " for this Web quality")) return;
+            if (!GUILayout.Button(finding.action + " for this Web quality"))
+            {
+                if (finding.alternative == null || !GUILayout.Button(finding.alternative.action + " for this Web quality")) return;
+                finding = finding.alternative;
+            }
+            string scope = Inventory.ProfileOverride("BuildProfileQualitySettings") ?
+                "The edited level will be assigned to " + UnityEditor.Build.Profile.BuildProfile.GetActiveBuildProfile().name + "." :
+                "This changes the Web platform level used by profiles that inherit project settings.";
             if (!EditorUtility.DisplayDialog(finding.title, "Update " + QualitySettings.names[levels[index]] +
-                " for Web using a copy of " + finding.pipeline.name + "? Shared quality levels get a separate Web level.", finding.action, "Cancel")) return;
+                " using a Web copy of " + finding.pipeline.name + "? " + scope, finding.action, "Cancel")) return;
             try
             {
                 UrpSettings.Apply(finding, levels[index]);

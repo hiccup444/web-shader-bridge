@@ -82,6 +82,188 @@ namespace Fieldwork.WebShaderBridge.Tests
         }
 
 #if FIELDWORK_TEST_URP
+        [TestCase(0, 2000)]
+        [TestCase(1, 2450)]
+        [TestCase(2, 3000)]
+        [TestCase(3, 3000)]
+        public void StandardReplacementUsesTheUrpSurfaceState(int mode, int queue)
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Lit");
+            var source = new Material(Shader.Find("Standard"));
+            Material copy = null;
+            try
+            {
+                source.SetFloat("_Mode", mode);
+                source.SetFloat("_Glossiness", 0.86f);
+                source.SetFloat("_Cutoff", 0.31f);
+                var rule = FallbackSuggestions.Suggest(source, shader);
+                Assert.IsTrue(rule.standardLit);
+                copy = MaterialBuilder.Create(source, shader, rule.properties, rule.keywords, standardLit: rule.standardLit);
+                Assert.AreEqual(0.86f, copy.GetFloat("_Smoothness"));
+                Assert.AreEqual(0.31f, copy.GetFloat("_Cutoff"));
+                Assert.AreEqual(mode >= 2, copy.IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT"));
+                Assert.AreEqual(mode == 1, copy.IsKeywordEnabled("_ALPHATEST_ON"));
+                Assert.AreEqual(mode == 3, copy.IsKeywordEnabled("_ALPHAPREMULTIPLY_ON"));
+                Assert.AreEqual(mode >= 2 ? 1 : 0, copy.GetFloat("_Surface"));
+                Assert.AreEqual(mode == 2 ? 5 : 1, copy.GetFloat("_SrcBlend"));
+                Assert.AreEqual(mode >= 2 ? 10 : 0, copy.GetFloat("_DstBlend"));
+                Assert.AreEqual(mode < 2 ? 1 : 0, copy.GetFloat("_ZWrite"));
+                Assert.AreEqual(mode < 2, copy.GetShaderPassEnabled("DepthOnly"));
+                Assert.AreEqual(mode < 2, copy.GetShaderPassEnabled("ShadowCaster"));
+                Assert.AreEqual(queue, copy.renderQueue);
+                Assert.AreEqual(-1, source.rawRenderQueue);
+            }
+            finally
+            {
+                if (copy) UnityEngine.Object.DestroyImmediate(copy);
+                UnityEngine.Object.DestroyImmediate(source);
+            }
+        }
+
+        [TestCase("Standard", "_MetallicGlossMap")]
+        [TestCase("Standard (Specular setup)", "_SpecGlossMap")]
+        public void StandardGlossMapsAndCustomQueueSurviveReplacement(string name, string map)
+        {
+            var target = Shader.Find("Universal Render Pipeline/Lit");
+            var source = new Material(Shader.Find(name)) { renderQueue = 3117 };
+            Material copy = null;
+            try
+            {
+                source.SetTexture(map, Texture2D.whiteTexture);
+                source.SetFloat("_GlossMapScale", 0.72f);
+                source.SetFloat("_Glossiness", 0.15f);
+                source.SetShaderPassEnabled("ShadowCaster", false);
+                var rule = FallbackSuggestions.Suggest(source, target);
+                copy = MaterialBuilder.Create(source, target, rule.properties, rule.keywords, standardLit: rule.standardLit);
+                Assert.AreEqual(0.72f, copy.GetFloat("_Smoothness"));
+                Assert.AreSame(Texture2D.whiteTexture, copy.GetTexture(map));
+                Assert.IsTrue(copy.IsKeywordEnabled("_METALLICSPECGLOSSMAP"));
+                Assert.AreEqual(name != "Standard", copy.IsKeywordEnabled("_SPECULAR_SETUP"));
+                Assert.AreEqual(3117, copy.rawRenderQueue);
+                Assert.IsFalse(copy.GetShaderPassEnabled("ShadowCaster"));
+            }
+            finally
+            {
+                if (copy) UnityEngine.Object.DestroyImmediate(copy);
+                UnityEngine.Object.DestroyImmediate(source);
+            }
+        }
+
+        [Test]
+        public void UpgradeReplacesOldSurfaceMappingsAndKeepsAuthoredOverrides()
+        {
+            var source = new Material(Shader.Find("Standard"));
+            Material copy = null;
+            try
+            {
+                var earlier = new FallbackRule { shader = source.shader, fallback = Shader.Find("Universal Render Pipeline/Lit") };
+                earlier.properties.Add(new PropertyMap { from = "_Mode", to = "_Surface" });
+                earlier.properties.Add(new PropertyMap { from = "_Glossiness", to = "_OcclusionStrength" });
+                earlier.keywords.Add(new KeywordMap { from = "_ALPHATEST_ON", to = "_ALPHATEST_ON" });
+                earlier.keywords.Add(new KeywordMap { to = "_EMISSION", operation = KeywordMap.Operation.Enable });
+                source.SetFloat("_Mode", 2);
+                source.SetFloat("_Glossiness", 0.34f);
+                var rule = FallbackSuggestions.UpgradeStandard(source, earlier);
+                Assert.AreSame(source, rule.material);
+                Assert.IsFalse(rule.alwaysUseOnWeb);
+                Assert.AreEqual(1, rule.keywords.Count);
+                Assert.AreEqual(2, earlier.properties.Count);
+                copy = MaterialBuilder.Create(source, rule.fallback, rule.properties, rule.keywords, standardLit: rule.standardLit);
+                Assert.AreEqual(1, copy.GetFloat("_Surface"));
+                Assert.IsTrue(copy.IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT"));
+                Assert.IsTrue(copy.IsKeywordEnabled("_EMISSION"));
+                Assert.AreEqual(0.34f, copy.GetFloat("_OcclusionStrength"));
+            }
+            finally
+            {
+                if (copy) UnityEngine.Object.DestroyImmediate(copy);
+                UnityEngine.Object.DestroyImmediate(source);
+            }
+        }
+
+        [Test]
+        public void StandardDetailTilingKeepsUv0AndIdentifiesUv1()
+        {
+            var source = new Material(Shader.Find("Standard"));
+            Material copy = null;
+            try
+            {
+                source.SetTexture("_DetailAlbedoMap", Texture2D.whiteTexture);
+                source.SetTextureScale("_MainTex", new Vector2(2, 4));
+                source.SetTextureOffset("_MainTex", new Vector2(0.25f, 0.5f));
+                source.SetTextureScale("_DetailAlbedoMap", new Vector2(6, 8));
+                source.SetTextureOffset("_DetailAlbedoMap", new Vector2(1, 2));
+                var target = Shader.Find("Universal Render Pipeline/Lit");
+                var rule = FallbackSuggestions.Suggest(source, target);
+                copy = MaterialBuilder.Create(source, target, rule.properties, rule.keywords, standardLit: rule.standardLit);
+                Assert.AreEqual(new Vector2(3, 2), copy.GetTextureScale("_DetailAlbedoMap"));
+                Assert.AreEqual(new Vector2(0.25f, 1), copy.GetTextureOffset("_DetailAlbedoMap"));
+                source.SetFloat("_UVSec", 1);
+                StringAssert.Contains("UV1", StandardLit.Description(source));
+            }
+            finally
+            {
+                if (copy) UnityEngine.Object.DestroyImmediate(copy);
+                UnityEngine.Object.DestroyImmediate(source);
+            }
+        }
+
+        [Test]
+        public void TransparentStandardCanUseAlbedoAlphaForSmoothness()
+        {
+            var source = new Material(Shader.Find("Standard"));
+            Material copy = null;
+            try
+            {
+                source.SetFloat("_Mode", 2);
+                source.SetFloat("_SmoothnessTextureChannel", 1);
+                source.SetFloat("_GlossMapScale", 0.69f);
+                var target = Shader.Find("Universal Render Pipeline/Lit");
+                var rule = FallbackSuggestions.Suggest(source, target);
+                copy = MaterialBuilder.Create(source, target, rule.properties, rule.keywords, standardLit: rule.standardLit);
+                Assert.IsTrue(copy.IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT"));
+                Assert.IsTrue(copy.IsKeywordEnabled("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A"));
+                Assert.AreEqual(0.69f, copy.GetFloat("_Smoothness"));
+            }
+            finally
+            {
+                if (copy) UnityEngine.Object.DestroyImmediate(copy);
+                UnityEngine.Object.DestroyImmediate(source);
+            }
+        }
+
+        [TestCase(0, true, false)]
+        [TestCase(1, true, false)]
+        [TestCase(2, false, false)]
+        [TestCase(2, true, true)]
+        public void BrowserRiskRequiresForwardPlusAndAdditionalShadows(int mode, bool shadows, bool expectRisk)
+        {
+            var type = Type.GetType("UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset, Unity.RenderPipelines.Universal.Runtime");
+            var renderer = ScriptableObject.CreateInstance("UniversalRendererData");
+            AssetDatabase.CreateAsset(renderer, directory + "/Renderer.asset");
+            var pipeline = (UnityEngine.Rendering.RenderPipelineAsset)type.GetMethod("Create", new[] { renderer.GetType().BaseType }).Invoke(null, new object[] { renderer });
+            AssetDatabase.CreateAsset(pipeline, directory + "/Pipeline.asset");
+            using var asset = new SerializedObject(pipeline);
+            using var data = new SerializedObject(renderer);
+            data.FindProperty("m_RenderingMode").intValue = mode;
+            data.ApplyModifiedPropertiesWithoutUndo();
+            asset.FindProperty("m_AdditionalLightShadowsSupported").boolValue = shadows;
+            asset.FindProperty("m_SupportsHDR").boolValue = true;
+            asset.FindProperty("m_MSAA").intValue = 4;
+            asset.ApplyModifiedPropertiesWithoutUndo();
+            var findings = UrpSettings.Review(pipeline).ToArray();
+            var risks = findings.Where(f => f.issueUrl != null).ToArray();
+            Assert.AreEqual(expectRisk ? 1 : 0, risks.Length);
+            Assert.IsTrue(findings.Any(f => f.field == "m_SupportsHDR" && f.issueUrl == null));
+            Assert.IsTrue(findings.Any(f => f.field == "m_MSAA" && f.issueUrl == null));
+            if (expectRisk)
+            {
+                Assert.AreEqual("m_RenderingMode", risks[0].field);
+                Assert.AreEqual("m_AdditionalLightShadowsSupported", risks[0].alternative.field);
+                Assert.IsFalse(findings.Any(f => f.issueUrl == null && f.field == risks[0].alternative.field));
+            }
+        }
+
         [Test]
         public void GraphProviderBelongsToOneCameraAndMaterial()
         {

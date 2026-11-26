@@ -1,0 +1,92 @@
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tarfile
+
+fixtures = Path(__file__).resolve().parent
+parser = argparse.ArgumentParser(description="Check Standard replacements or Web quality assignments in a fresh Unity project.")
+parser.add_argument("--editor", type=Path, required=True)
+parser.add_argument("--editor-version", choices=("6000.0.65f1", "6000.3.17f1"), default="6000.0.65f1")
+parser.add_argument("--package", type=Path, required=True)
+parser.add_argument("--project", type=Path, required=True)
+parser.add_argument("--suite", choices=("materials", "profile"), required=True)
+args = parser.parse_args()
+project = args.project.resolve()
+archive = args.package.resolve()
+editor = args.editor.resolve()
+if project.exists() and any(project.iterdir()):
+    parser.error("Choose an empty directory for this fixture.")
+project.mkdir(parents=True, exist_ok=True)
+digest = sha256(archive.read_bytes()).hexdigest()
+with tarfile.open(archive) as tar:
+    manifest = json.load(tar.extractfile("package/package.json"))
+packages = project / "Packages"
+packages.mkdir()
+name = manifest["name"]
+local = name + "-" + digest[:10] + ".tgz"
+shutil.copy2(archive, packages / local)
+modern = args.editor_version == "6000.3.17f1"
+urp = "17.3.0" if modern else "17.0.4"
+dependencies = {
+    name: "file:" + local,
+    "com.unity.render-pipelines.universal": urp,
+    "com.unity.modules.physics": "1.0.0",
+}
+(packages / "manifest.json").write_text(json.dumps({"dependencies": dependencies}, indent=2))
+settings = project / "ProjectSettings"
+settings.mkdir()
+(settings / "ProjectVersion.txt").write_text("m_EditorVersion: " + args.editor_version + "\n")
+code = project / "Assets" / "Verification"
+shutil.copytree(fixtures / "StandardLit~", code)
+shutil.copy2(fixtures / "Review~/Editor/ReviewProject.cs", code / "Editor")
+(code / "Editor/Fieldwork.WebShaderBridge.Verification.asmdef").write_text(json.dumps({
+    "name": "Fieldwork.WebShaderBridge.Verification",
+    "references": ["Fieldwork.StandardVerification.Player", "Fieldwork.WebShaderBridge.Editor",
+                   "Unity.RenderPipelines.Universal.Runtime", "Unity.RenderPipelines.Core.Runtime"],
+    "includePlatforms": ["Editor"],
+    "versionDefines": [{"name": name, "expression": "0.3.0-preview.2", "define": "FIELDWORK_PROFILE_LIGHTING"}],
+}, indent=2))
+
+def run(*command):
+    subprocess.run(command, cwd=project, check=True, timeout=1800,
+                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+def unity(method, target="WebGL"):
+    print(method, flush=True)
+    run(editor, "-batchmode", "-quit", "-buildTarget", target, "-projectPath", project,
+        "-job-worker-count", "4", "-logFile", project / (method + ".log"),
+        "-executeMethod", "Fieldwork.WebShaderBridge.Verification." + method)
+
+def browser(script, marker):
+    run("node", fixtures / "Browser~" / script, project, marker)
+
+if args.suite == "profile":
+    unity("ProfileQualityBuild.Prepare")
+    unity("ProfileQualityBuild.Repair")
+    unity("ProfileQualityBuild.Reopen")
+    if modern:
+        unity("ProfileQualityBuild.Build")
+        browser("smoke.mjs", "PROFILE_QUALITY")
+        unity("ProfileQualityBuild.Edges")
+    if manifest["version"] != "0.3.0-preview.1":
+        unity("ProfileQualityBuild.Lighting")
+else:
+    unity("StandardSurfaceBuild.Prepare")
+    unity("StandardSurfaceBuild.Web")
+    browser("smoke.mjs", "STANDARD_SURFACES")
+    browser("firefox.mjs", "STANDARD_SURFACES")
+    unity("StandardSurfaceBuild.Windows", "Win64")
+    run(project / "Players/Desktop/StandardSurfaces.exe", "-batchmode", "-logFile", project / "desktop.log")
+    if "STANDARD_ORIGINALS PASS Direct3D11" not in (project / "desktop.log").read_text(errors="replace"):
+        raise RuntimeError("The Windows player did not confirm the source shaders.")
+
+lock = json.loads((packages / "packages-lock.json").read_text())["dependencies"]
+if lock[name]["source"] != "local-tarball" or lock[name]["version"] != dependencies[name]:
+    raise RuntimeError("Unity did not install the selected tarball.")
+receipt = dict(version=manifest["version"], sha256=digest, suite=args.suite, editor=args.editor_version,
+               urp=lock["com.unity.render-pipelines.universal"]["version"])
+(project / "verification.json").write_text(json.dumps(receipt, indent=2) + "\n")
+print(json.dumps(receipt))

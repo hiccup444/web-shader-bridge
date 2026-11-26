@@ -39,6 +39,8 @@ namespace Fieldwork.WebShaderBridge.Editor
         public Shader fallback;
         [Tooltip("Use this fallback even when the original compiles, for example after a visual test in a browser.")]
         public bool alwaysUseOnWeb;
+        [Tooltip("Translate Standard rendering mode, smoothness and workflow for URP/Lit.")]
+        public bool standardLit;
         public List<PropertyMap> properties = new List<PropertyMap>();
         public List<KeywordMap> keywords = new List<KeywordMap>();
     }

@@ -1,6 +1,6 @@
 # Compatibility
 
-The [0.3.0 preview report](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.1/Releases~/0.3.0-preview.1/Verification.md) records the tests for the material review window, Web quality settings and Shader Graph samples. The release checks below describe their named earlier artifacts.
+The [preview 2 report](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.2/Releases~/0.3.0-preview.2/Verification.md) covers Built-in Standard materials in URP, browser-specific lighting warnings and Web profile quality repairs. The [preview 1 report](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.1/Releases~/0.3.0-preview.1/Verification.md) records the tests for the material review window, Web quality settings and Shader Graph samples. The release checks below describe their named earlier artifacts.
 
 The release baseline is Unity 6000.0.65f1 (a18e2220bd50) on Windows x64. Install Web Build Support from the same editor installation. Select WebGL 2 in the Web graphics settings.
 

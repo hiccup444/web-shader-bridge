@@ -145,6 +145,10 @@ namespace Fieldwork.WebShaderBridge.Editor
                 report = (preview ? "Preview" : "Scan") + " - " + audit.errors.Count + " unresolved\n\n" + audit.Text;
                 var choices = preview ? WebPreparation.NeedsReview(audit, accepted) : new List<Entry>();
                 pending = choices;
+                earlierStandard = preview ? audit.recipe.entries.Where(e => !e.convert && !e.standardLit)
+                    .Select(e => (material: e.material.Load<Material>(), target: e.shader.Load<Shader>()))
+                    .Where(m => StandardLit.Supports(m.material, m.target) && StandardLit.ValidMode(m.material))
+                    .Select(m => m.material).ToArray() : Array.Empty<Material>();
                 isPreview = preview;
                 review = audit;
             }

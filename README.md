@@ -7,12 +7,12 @@ Prepare materials for WebGL 2 in Unity 6.0 LTS. Open **Tools > Web Shader Bridge
 Open Package Manager from Unity's **Window** menu. Choose **+ > Install package from git URL**, paste the URL below, and click **Install**.
 
 ```text
-https://github.com/hiccup444/web-shader-bridge.git?path=/Packages/com.fieldwork.web-shader-bridge#v0.3.0-preview.1
+https://github.com/hiccup444/web-shader-bridge.git?path=/Packages/com.fieldwork.web-shader-bridge#v0.3.0-preview.2
 ```
 
 To upgrade a project that used the old repository-root URL, replace the URL for `com.fieldwork.web-shader-bridge` in `Packages/manifest.json` with the one above.
 
-For a local install, choose **Install package from tarball** and select the [preview tarball](Releases~/0.3.0-preview.1/com.fieldwork.web-shader-bridge-0.3.0-preview.1.tgz). The [0.2.4 release](https://github.com/hiccup444/web-shader-bridge/tree/v0.2.4) remains available.
+For a local install, choose **Install package from tarball** and select the [preview tarball](Releases~/0.3.0-preview.2/com.fieldwork.web-shader-bridge-0.3.0-preview.2.tgz). The [0.2.4 release](https://github.com/hiccup444/web-shader-bridge/tree/v0.2.4) remains available.
 
 ## Prepare a project
 
@@ -21,11 +21,15 @@ For a local install, choose **Install package from tarball** and select the [pre
 3. If a material needs attention, click its name to find it in the project. In URP, **Review URP/Lit replacement...** shows proposed properties and keywords. Choose Lit, Simple Lit, Unlit or a particle shader and click **Use ... on Web** to accept the change for that material. Target reductions and other changes to a shader's behavior appear under **Review changes to appearance**.
 4. When the window shows **Ready to build**, open **Build Profiles** and use **Build** or **Build and Run**. Test transitions, lighting and transparency in your player.
 
-**Rendering settings** shows missing camera textures and optional performance changes. Pick a Web quality level before enabling a texture or changing rendering options. On Unity 6.0 the bridge copies the pipeline and any renderer it edits. A quality level shared with desktop gets a separate Web level. The project owns those assets under `Assets/WebShaderBridge/Quality`. For a profile that overrides the quality list, assign a dedicated Web level in that profile. Shared volume profiles open in the Inspector for review.
+**Rendering settings** puts known browser problems first. With Forward+ and additional light shadows on the same renderer and pipeline, affected Windows Chrome versions can freeze or draw lit objects incorrectly. Choose **Use Forward** to keep shadows, or **Turn off additional light shadows** to keep Forward+. Missing camera textures that block a draw appear under **Required for this build**. HDR, MSAA and bloom appear under **Optional speedups**. [Unity issue UUM-79248](https://issuetracker.unity.com/issues/22047) and [Unity issue UUM-111609](https://issuetracker.unity3d.com/issues/urp-slash-lit-and-urp-slash-simple-lit-and-shaders-based-on-these-do-not-render-in-webgl-player).
+
+Pick the Web quality level on the finding and confirm the change. The bridge copies the pipeline and any renderer it edits to `Assets/WebShaderBridge/Quality`. On Unity 6.0, profiles inherit the Web platform's quality levels. On Unity 6.3, a profile with its own quality list gets a private level in the same slot. Its default follows the copy when you repair the default level. Other profiles and desktop keep their assignments. Shared volume profiles open in the Inspector for review. [See the Rendering settings tab](Releases~/0.3.0-preview.2/Rendering.png).
 
 For a Shader Graph, the report checks Unity's graph importer and the camera textures used by the compiled draw. A missing subgraph, a failing Custom Function, Scene Color or Scene Depth can each need a different fix. **Open Shader Graph** opens the asset. Confirm a custom texture provider only for a draw where your camera, renderer feature or script supplies it. A single-asset preview assumes the default Web camera. The project check also reads scene camera overrides. When the same material is drawn by numbered renderer features on different renderers, the preview can report a texture from another feature's pass. Check the pass and camera shown before changing a quality setting.
 
 A URP project with old Built-in materials can open Unity's Render Pipeline Converter from a material card. Unity's converter edits source materials across platforms. The suggested Web replacements apply in the Web player.
+
+For Built-in Standard and Standard (Specular setup), the URP/Lit preview shows how the Web material will handle opacity, highlights and smoothness. It carries over Opaque, Cutout, Fade and Transparent modes, gloss maps, alpha cutoff and custom render queues. A detail map using UV1 needs a custom fallback to keep its coordinates. If you previously accepted a Standard replacement, use **Use Standard surface settings on Web** to upgrade that material. The upgrade recalculates surface state from the Standard material and keeps other property mappings and explicit keyword overrides.
 
 ![Unity material review showing the proposed URP/Lit properties for Courtyard Glass](Releases~/0.3.0-preview.1/Material-review.png)
 
@@ -94,4 +98,4 @@ The left card is green and keeps its original shader. The blue center card uses 
 
 Add `com.fieldwork.web-shader-bridge` to the project's `testables` array in `Packages/manifest.json`. Install Unity Test Framework, switch to Web, and run **Fieldwork.WebShaderBridge.Editor.Tests** in Edit Mode. For release testing from a repository checkout, see the [verification fixtures](Verification~/README.md).
 
-See the [preview verification report](Releases~/0.3.0-preview.1/Verification.md), [0.2.4 verification report](Releases~/0.2.4/Verification.md) and [compatibility notes](Packages/com.fieldwork.web-shader-bridge/Documentation~/Compatibility.md).
+See the [preview verification report](Releases~/0.3.0-preview.2/Verification.md), [0.2.4 verification report](Releases~/0.2.4/Verification.md) and [compatibility notes](Packages/com.fieldwork.web-shader-bridge/Documentation~/Compatibility.md).

@@ -244,9 +244,9 @@ namespace Fieldwork.WebShaderBridge.Editor
             return restricted;
         }
 
-        internal Material BuildMaterial(Material source, Shader target, List<PropertyMap> properties, List<KeywordMap> keywords, bool sameLayout)
+        internal Material BuildMaterial(Material source, Shader target, List<PropertyMap> properties, List<KeywordMap> keywords, bool sameLayout, bool standardLit = false)
         {
-            if (sameLayout) return MaterialBuilder.Create(source, target, properties, keywords, true);
+            if (sameLayout || standardLit) return MaterialBuilder.Create(source, target, properties, keywords, sameLayout, standardLit);
             Shader sourceLayout = source.shader ? Layout(source.shader) : null;
             Shader targetLayout = Layout(target);
             Material input = source;

@@ -10,7 +10,7 @@ namespace Fieldwork.WebShaderBridge.Editor
     internal static class MaterialBuilder
     {
         public static Material Create(Material source, Shader target, List<PropertyMap> properties, List<KeywordMap> keywords = null,
-            bool sameLayout = false)
+            bool sameLayout = false, bool standardLit = false)
         {
             var result = new Material(target) { name = source.name + " (Web)" };
             try
@@ -26,13 +26,12 @@ namespace Fieldwork.WebShaderBridge.Editor
                 }
                 finally { UnityEngine.Object.DestroyImmediate(copy); }
                 if (source.parent) CopyVariantValues(source, root, result);
-                CopyRenderState(source, result);
                 result.enableInstancing = source.enableInstancing;
                 result.doubleSidedGI = source.doubleSidedGI;
                 result.globalIlluminationFlags = source.globalIlluminationFlags;
                 result.renderQueue = source.rawRenderQueue;
                 result.shaderKeywords = source.shaderKeywords.Where(k => target.keywordSpace.FindKeyword(k).isValid).ToArray();
-                if (keywords != null) ApplyKeywords(source, result, keywords);
+                if (standardLit) StandardLit.SetInputs(source, result);
                 var destinations = new HashSet<string>();
                 foreach (var map in properties)
                 {
@@ -50,6 +49,9 @@ namespace Fieldwork.WebShaderBridge.Editor
                         throw new ArgumentException("Texture dimensions differ: " + map.from + " -> " + map.to);
                     CopyValue(source, result, map.from, map.to, kind);
                 }
+                if (standardLit) StandardLit.Validate(source, result);
+                CopyRenderState(source, result, standardLit);
+                if (keywords != null) ApplyKeywords(source, result, keywords);
                 return result;
             }
             catch { UnityEngine.Object.DestroyImmediate(result); throw; }
@@ -104,7 +106,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             }
         }
 
-        static void CopyRenderState(Material source, Material result)
+        static void CopyRenderState(Material source, Material result, bool standardLit)
         {
             var tags = new HashSet<string>(StringComparer.Ordinal);
             var passes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -121,8 +123,13 @@ namespace Fieldwork.WebShaderBridge.Editor
                         for (int i = 0; i < disabled.arraySize; i++) passes.Add(disabled.GetArrayElementAtIndex(i).stringValue);
                 }
             }
-            foreach (string tag in tags) result.SetOverrideTag(tag, source.GetTag(tag, false, ""));
-            foreach (string pass in passes) result.SetShaderPassEnabled(pass, source.GetShaderPassEnabled(pass));
+            foreach (string tag in tags)
+                if (!standardLit || tag != "RenderType") result.SetOverrideTag(tag, source.GetTag(tag, false, ""));
+            foreach (string pass in passes)
+            {
+                bool enabled = source.GetShaderPassEnabled(pass);
+                if (!standardLit || !enabled) result.SetShaderPassEnabled(pass, enabled);
+            }
         }
 
         static void ApplyKeywords(Material source, Material result, List<KeywordMap> rules)
