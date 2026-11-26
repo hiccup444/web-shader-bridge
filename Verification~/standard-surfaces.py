@@ -38,10 +38,18 @@ if args.from_mapping:
     previous = json.loads((project / "material-results.json").read_text())
     local = name + "-" + digest[:12] + ".tgz"
     dependencies = json.loads((packages / "manifest.json").read_text())["dependencies"]
+    locked = json.loads((packages / "packages-lock.json").read_text())["dependencies"]
+    pipeline = "com.unity.render-pipelines.universal"
     if (args.suite != "materials" or previous["archive_sha256"] != digest
             or previous["editor"] != args.editor_version or previous["urp"] != urp
-            or dependencies.get(name) != "file:" + local or sha256((packages / local).read_bytes()).hexdigest() != digest):
+            or dependencies.get(pipeline) != urp or locked[pipeline]["version"] != urp
+            or dependencies.get(name) != "file:" + local or locked[name]["source"] != "local-tarball"
+            or locked[name]["version"] != dependencies[name] or sha256((packages / local).read_bytes()).hexdigest() != digest
+            or previous["xml_sha256"] != sha256((project / "material-tests.xml").read_bytes()).hexdigest()
+            or previous["log_sha256"] != sha256((project / "material-tests.log").read_bytes()).hexdigest()):
         parser.error("Use the material suite with the same verified mapping project, Editor and tarball.")
+    if (project / "Assets/Verification").exists():
+        parser.error("This mapping project already contains the player fixture. Use an empty project without --from-mapping for a fresh run.")
 else:
     local = name + "-" + digest[:10] + ".tgz"
     packages.mkdir()

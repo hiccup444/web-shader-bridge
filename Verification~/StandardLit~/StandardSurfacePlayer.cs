@@ -73,10 +73,11 @@ namespace Fieldwork.WebShaderBridge.Verification
 #else
             yield return null;
             string[] names = { "Matte", "Glossy", "Cutout", "Fade", "Transparent", "Metallic map", "Specular map", "Fade with albedo gloss" };
-            bool ok = sources.Length == names.Length;
-            for (int i = 0; i < sources.Length && i < names.Length; i++)
+            bool ok = sources != null && sources.Length == names.Length;
+            for (int i = 0; i < names.Length; i++)
             {
-                var material = sources[i].sharedMaterial;
+                var renderer = sources != null && i < sources.Length ? sources[i] : null;
+                var material = renderer ? renderer.sharedMaterial : null;
                 string expected = names[i] == "Specular map" ? "Standard (Specular setup)" : "Standard";
                 bool matches = material && material.name == names[i] && material.shader && material.shader.name == expected;
                 Debug.Log("STANDARD_ORIGINAL " + names[i] + " shader=" + (material && material.shader ? material.shader.name : "missing") + " pass=" + matches);
