@@ -2,6 +2,8 @@
 
 The [preview tarball](com.fieldwork.web-shader-bridge-0.3.0-preview.1.tgz) has SHA-256 `430c26120c85b84d7494e7f83ba43424b8169c0e454e9709562c2151e1202e48`. All 97 files matched Git package tree `0baad02b2c376b6cd54354d668a6635b7cce0c03`. The [evidence archive](Verification.zip) contains the individual compiler results, both Shader Graph sample runs, Editor test cases and player readbacks.
 
+A fresh Unity 6000.0.65f1 project installed the published Git URL and imported Color Cards. All 97 files at the tag matched the tarball. Unity installed 95 text files with Windows line endings and added its fingerprint to the package manifest. See the [Git installation receipt](Git-install.json).
+
 ## Material review window
 
 In a fresh URP project on Unity 6000.0.65f1, the Editor window opened on Materials. Prepare for Web checked the sample and showed a glass material using GrabPass. Review URP/Lit replacement opened the property mapping. Use URP/Lit on Web saved the reviewed plan. The build validator accepted its two renderer-list conversions and the chosen fallback. Chrome and Firefox rendered the reviewed material beside a stock URP/Lit reference and checked their colors. The following Windows player used the original glass shader. The source material and shader retained their original hashes. The archive includes screenshots of the material card, replacement review and ready state.
