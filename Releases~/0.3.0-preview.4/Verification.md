@@ -4,6 +4,8 @@
 
 The [UPM tarball](com.fieldwork.web-shader-bridge-0.3.0-preview.4.tgz) has SHA-256 `c1bf0976b796cb55eb3a927687463a583f38396600ab93de3c3449d73afb99da`. All 99 files match package tree `c5d1a5bf08acfeaddee21bd460217ee2b55f6432`. The [verification archive](Verification.zip) contains individual compiler rows, named Editor checks, browser readbacks and the native particle reference images.
 
+A fresh Unity 6000.0.65f1 project installed the README's Git URL at `v0.3.0-preview.4`, resolved commit `3844f5642d77f669ab0b95fda2390a960a192604` and imported Color Cards.
+
 ## Particle materials
 
 The Web player draws two particles over a background and compares the replacement with an independently configured stock URP material. It checks opaque, cutout, fade, premultiplied, additive, subtractive and multiply on both Standard particle shaders. Extra cases cover flipbooks, soft particles, camera fade, emission, color mode, distortion and a custom render queue.
