@@ -2,6 +2,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tarfile
@@ -77,13 +78,17 @@ if counts != methods or len({r.get("fullname") for r in rows}) != len(rows):
 lock = json.loads((packages / "packages-lock.json").read_text())["dependencies"]
 if lock[name]["source"] != "local-tarball" or lock[name]["version"] != config["dependencies"][name]:
     raise RuntimeError("The Editor did not install the expected local tarball.")
+if hashlib.sha256((packages / local).read_bytes()).hexdigest() != digest:
+    raise RuntimeError("The project's package archive changed during the run.")
 if any(lock[p]["version"] != v for p, v in versions.items()):
     raise RuntimeError("Unexpected URP or Unity Test Framework version.")
-if args.editor_version not in log.read_text(errors="replace").split("-projectPath")[0] and (
-        "Initialize engine version: " + args.editor_version) not in log.read_text(errors="replace"):
-    raise RuntimeError("Editor version missing from the run log.")
+version = re.search(r"Version is '([^ ']+)", log.read_text(errors="replace"))
+if not version or version[1] != args.editor_version:
+    raise RuntimeError("The running Editor differs from --editor-version.")
 result = {"editor": args.editor_version, "urp": versions[urp], "test_framework": versions[test_framework],
           "package_version": manifest["version"], "archive_sha256": digest,
+          "xml_sha256": hashlib.sha256(xml.read_bytes()).hexdigest(),
+          "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest(),
           "target": "Win64 Edit Mode", "tests": {r.get("fullname"): r.get("result") for r in rows}}
 receipt.write_text(json.dumps(result, indent=2) + "\n")
 print(f"{args.editor_version}, URP {versions[urp]}: {len(rows)}/{len(rows)} passed")

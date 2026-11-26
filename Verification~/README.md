@@ -86,6 +86,8 @@ From the repository root, archive the committed package directory. Use the versi
 git archive --format=tar.gz --prefix=package/ --output=com.fieldwork.web-shader-bridge-0.2.4.tgz v0.2.4:Packages/com.fieldwork.web-shader-bridge
 ```
 
+Attach the tested tarball and its evidence archive to the matching GitHub Release. Compare the uploaded size and SHA-256 with the local files. Keep the verification report in Git and link its downloads to that release tag.
+
 ## Standard particle materials
 
 Choose a short empty project path on Windows, such as `C:\qa\particles`. The fixture prepares its own URP project. It installs the supplied tarball, builds a Web player and checks each replacement against a stock URP material in Chrome and Firefox. The original shader comparison uses the same input materials and builds two independent players without the bridge installed.

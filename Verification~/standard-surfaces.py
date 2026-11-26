@@ -2,6 +2,7 @@ import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tarfile
@@ -9,7 +10,7 @@ import tarfile
 fixtures = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser(description="Check Standard replacements or Web quality assignments in a fresh Unity project.")
 parser.add_argument("--editor", type=Path, required=True)
-parser.add_argument("--editor-version", choices=("6000.0.65f1", "6000.3.17f1"), default="6000.0.65f1")
+parser.add_argument("--editor-version", default="6000.0.65f1")
 parser.add_argument("--package", type=Path, required=True)
 parser.add_argument("--project", type=Path, required=True)
 parser.add_argument("--suite", choices=("materials", "profile"), required=True)
@@ -28,8 +29,9 @@ packages.mkdir()
 name = manifest["name"]
 local = name + "-" + digest[:10] + ".tgz"
 shutil.copy2(archive, packages / local)
-modern = args.editor_version == "6000.3.17f1"
-urp = "17.3.0" if modern else "17.0.4"
+modern = tuple(map(int, args.editor_version.split(".")[:2])) >= (6000, 3)
+bundled = editor.parent / "Data/Resources/PackageManager/BuiltInPackages"
+urp = json.loads((bundled / "com.unity.render-pipelines.universal/package.json").read_text())["version"]
 dependencies = {
     name: "file:" + local,
     "com.unity.render-pipelines.universal": urp,
@@ -56,9 +58,13 @@ def run(*command):
 
 def unity(method, target="WebGL"):
     print(method, flush=True)
+    log = project / (method + ".log")
     run(editor, "-batchmode", "-quit", "-buildTarget", target, "-projectPath", project,
-        "-job-worker-count", "4", "-logFile", project / (method + ".log"),
+        "-job-worker-count", "4", "-logFile", log,
         "-executeMethod", "Fieldwork.WebShaderBridge.Verification." + method)
+    version = re.search(r"Version is '([^ ']+)", log.read_text(errors="replace"))
+    if not version or version[1] != args.editor_version:
+        raise RuntimeError("The running Editor differs from --editor-version.")
 
 def browser(script, marker):
     run("node", fixtures / "Browser~" / script, project, marker)
@@ -86,6 +92,8 @@ else:
 lock = json.loads((packages / "packages-lock.json").read_text())["dependencies"]
 if lock[name]["source"] != "local-tarball" or lock[name]["version"] != dependencies[name]:
     raise RuntimeError("Unity did not install the selected tarball.")
+if lock["com.unity.render-pipelines.universal"]["version"] != urp:
+    raise RuntimeError("Unity resolved a different URP version from this Editor's bundled version.")
 receipt = dict(version=manifest["version"], sha256=digest, suite=args.suite, editor=args.editor_version,
                urp=lock["com.unity.render-pipelines.universal"]["version"])
 (project / "verification.json").write_text(json.dumps(receipt, indent=2) + "\n")
