@@ -1,6 +1,12 @@
 # Legacy material development checks
 
-This candidate offers Web-only replacements for four stock Built-in materials used in URP. Preview a material in the Project window, review its suggested shader and choose **Use ... on Web**.
+This candidate offers Web-only replacements for four stock Built-in materials used in URP. In Package Manager, choose **Install package from git URL** and paste the following URL.
+
+```text
+https://github.com/hiccup444/web-shader-bridge.git?path=/Packages/com.fieldwork.web-shader-bridge#legacy-surface-review
+```
+
+Right-click a material in the Project window, choose **Web Shader Bridge > Preview for WebGL 2**, then review the suggested shader and choose **Use ... on Web**.
 
 | Original shader | Suggested Web shader | Settings checked |
 | --- | --- | --- |
@@ -15,11 +21,17 @@ The [candidate tarball](com.fieldwork.web-shader-bridge-0.3.0-preview.6-3b2f864e
 
 ## Completed on this tarball
 
-Unity 6000.0.65f1 with URP 17.0.4 passed 117/117 package Edit Mode tests. Chrome and Firefox matched all four independently configured URP references with zero pixels above a four-level RGB difference. Both Windows players retained their original shaders after the Web builds.
+Unity 6000.0.65f1 with URP 17.0.4 passed 117/117 package Edit Mode tests, including 13 focused cases for renderer feature shader references, draw context, duplicate UsePass names and authored fallbacks. Chrome and Firefox matched all four independently configured URP references with zero pixels above a four-level RGB difference. Both Windows players retained their original shaders after the Web builds.
 
 In the surface player the opaque control differed at 3188 pixels and changing the cutoff changed 809 pixels. The Web copy kept queues 3000 and 2468 and the corresponding depth-write states. In the particle player changing opacity or emission changed 4204 pixels. The two particle queues were 3000 and 3109.
 
+A fresh Built-in project with no URP or Addressables dependency imported Color Cards, passed 73/73 package Edit Mode tests and rendered the sample in Chrome using WebGL 2.
+
 A fresh Unity 6000.0.65f1 project installed the documented development Git URL at commit `d5da1fee0bd237bdefb1fcdedd848afc280a72dc` and imported Color Cards. All 99 package files at that commit matched the tarball.
+
+Unity 6000.3.17f1 / URP 17.3.0 also ran the two VertexLit particle replacements on this final tarball. Both browsers matched the URP references, and its Windows player kept both original shaders and queues.
+
+The Built-in sample then completed an incremental Web rebuild and a Windows build. Its Direct3D 11 player confirmed the original materials.
 
 The Unity project window opened through the Tools menu and listed both older rules. Preview kept the saved rule and plan bytes intact. The same handler as the upgrade button applied the safe fade mapping, while the cutout's conflicting keyword stayed in manual review.
 
