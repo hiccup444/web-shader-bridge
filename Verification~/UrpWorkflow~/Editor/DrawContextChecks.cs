@@ -20,11 +20,11 @@ namespace Fieldwork.WebShaderBridge.Verification
             var sample = Directory.GetFiles(samples, "WaterSimple_FoamMask.shadergraph", SearchOption.AllDirectories).Single();
             var root = AssetDatabase.GenerateUniqueAssetPath("Assets/DrawContextChecks");
             AssetDatabase.CreateFolder("Assets", Path.GetFileName(root));
-            var previous = GraphicsSettings.defaultRenderPipeline;
+            string previous = AssetDatabase.GetAssetPath(GraphicsSettings.defaultRenderPipeline);
             using var quality = new SerializedObject(QualitySettings.GetQualitySettings());
             var rows = quality.FindProperty("m_QualitySettings");
             SerializedProperty Tier(int i) => rows.GetArrayElementAtIndex(i).FindPropertyRelative("customRenderPipeline");
-            var original = Enumerable.Range(0, rows.arraySize).Select(i => Tier(i).objectReferenceValue).ToArray();
+            var original = Enumerable.Range(0, rows.arraySize).Select(i => AssetDatabase.GetAssetPath(Tier(i).objectReferenceValue)).ToArray();
             var results = new List<string>();
             void Case(string label, bool ok, string detail)
             {
@@ -183,11 +183,15 @@ namespace Fieldwork.WebShaderBridge.Verification
             finally
             {
                 EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-                GraphicsSettings.defaultRenderPipeline = previous;
+                GraphicsSettings.defaultRenderPipeline = string.IsNullOrEmpty(previous) ? null : AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>(previous);
                 quality.Update();
-                for (int i = 0; i < original.Length; i++) Tier(i).objectReferenceValue = original[i];
+                for (int i = 0; i < original.Length; i++)
+                    Tier(i).objectReferenceValue = string.IsNullOrEmpty(original[i]) ? null : AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>(original[i]);
                 quality.ApplyModifiedPropertiesWithoutUndo();
                 AssetDatabase.DeleteAsset(root);
+                AssetDatabase.SaveAssets();
+                if (AssetDatabase.GetAssetPath(GraphicsSettings.defaultRenderPipeline) != previous)
+                    throw new Exception("The draw test could not restore the original pipeline.");
                 File.WriteAllLines("graph-draws.tsv", new[] { "case\tresult\tdetail" }.Concat(results));
             }
             if (results.Any(r => r.Contains("\tregression\t"))) throw new Exception("Unexpected graph draw results. See graph-draws.tsv.");

@@ -65,7 +65,7 @@ namespace Fieldwork.WebShaderBridge.Verification
             bool previous = graph.enableRenderCompatibilityMode;
             try
             {
-                graph.enableRenderCompatibilityMode = compatibility;
+                DepthScene.SetCompatibility(compatibility);
                 for (int index = 0; index < 6; index++)
                 {
                     var cam = GraphCamera.Default;
@@ -80,7 +80,7 @@ namespace Fieldwork.WebShaderBridge.Verification
                     Debug.Log("DECAL_CASE transparent depth on renderer " + index + " compatibility=" + compatibility + " available=" + expected);
                 }
             }
-            finally { graph.enableRenderCompatibilityMode = previous; }
+            finally { DepthScene.SetCompatibility(previous); }
         }
 
         public static void QualityRepair()

@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 
 parser = argparse.ArgumentParser(description="Compare stock URP projector and depth draws in real WebGL players.")
@@ -18,6 +19,8 @@ project = args.project.resolve()
 archive = args.package.resolve()
 fixtures = Path(__file__).resolve().parent
 source = fixtures / "Decals~"
+sys.path.insert(0, str(source))
+from observations import check_frames, check_cases
 if project.exists() and any(project.iterdir()):
     parser.error("Choose an empty project directory.")
 packages = project / "Packages"
@@ -64,8 +67,7 @@ def browsers(stage, marker):
         if not any(marker + " PASS OpenGLES3" in line for line in lines):
             raise ValueError(stage + " " + browser + " did not render on OpenGLES3")
         rows = [line.strip() for line in lines if line.strip().startswith(("DECAL_PIXELS ", "DECAL_VARIANT_PIXELS ", "DEPTH_SOURCE "))]
-        if len(rows) != (1 if marker == "DECAL_PROJECTOR" else 2 if marker == "DECAL_VARIANTS" else 6):
-            raise ValueError("Incomplete pixel observations in " + str(destination))
+        check_frames(stage, rows)
         observations[browser] = rows
     report["players"][stage] = observations
     return observations
@@ -74,6 +76,8 @@ def originals():
     paths = ("Projector.unity", "Receiver.mat", "Mark.mat", "Paint.asset", "Forward.asset", "Pipeline.asset")
     return {name: sha256((project / "Assets" / name).read_bytes()).hexdigest() for name in paths}
 
+if args.editor_version.startswith("6000.3."):
+    unity("DepthScene.ConfigureCompatibility")
 unity("DecalScene.Prepare")
 unity("DecalScene.Build")
 native = browsers("native", "DECAL_PROJECTOR")
@@ -115,7 +119,6 @@ report["cases"] = []
 for method in ("Cases", "DepthAudit", "DepthCompatibilityAudit", "ReplaceVariant", "QualityRepair"):
     log = (project / ("DecalChecks." + method + ".log")).read_text(errors="replace")
     report["cases"].extend(line.strip() for line in log.splitlines() if line.strip().startswith("DECAL_CASE "))
-if not report["cases"]:
-    raise ValueError("Missing projector regression results.")
+check_cases(report["cases"])
 (project / "decals.json").write_text(json.dumps(report, indent=2) + "\n")
 print(json.dumps(report))

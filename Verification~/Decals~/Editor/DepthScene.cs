@@ -12,6 +12,26 @@ namespace Fieldwork.WebShaderBridge.Verification
 {
     public static class DepthScene
     {
+        public static void ConfigureCompatibility()
+        {
+#if UNITY_6000_3_OR_NEWER
+            var target = UnityEditor.Build.NamedBuildTarget.WebGL;
+            PlayerSettings.GetScriptingDefineSymbols(target, out string[] symbols);
+            if (!symbols.Contains("URP_COMPATIBILITY_MODE"))
+                PlayerSettings.SetScriptingDefineSymbols(target, symbols.Append("URP_COMPATIBILITY_MODE").ToArray());
+            AssetDatabase.SaveAssets();
+#endif
+        }
+
+        public static void SetCompatibility(bool enabled)
+        {
+#if UNITY_6000_3_OR_NEWER && !URP_COMPATIBILITY_MODE
+            if (enabled) throw new InvalidOperationException("Enable URP_COMPATIBILITY_MODE on Web before testing the compatibility renderer.");
+#else
+            GraphicsSettings.GetRenderPipelineSettings<RenderGraphSettings>().enableRenderCompatibilityMode = enabled;
+#endif
+        }
+
         public static void Build() => BuildPlayer(false);
         public static void BuildCompatibility() => BuildPlayer(true);
 
@@ -89,7 +109,7 @@ namespace Fieldwork.WebShaderBridge.Verification
             try
             {
                 GraphicsSettings.defaultRenderPipeline = pipeline;
-                graph.enableRenderCompatibilityMode = compatibility;
+                SetCompatibility(compatibility);
                 foreach (int level in levels) quality.FindProperty("m_QualitySettings").GetArrayElementAtIndex(level).FindPropertyRelative("customRenderPipeline").objectReferenceValue = pipeline;
                 quality.ApplyModifiedPropertiesWithoutUndo();
                 var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -121,7 +141,7 @@ namespace Fieldwork.WebShaderBridge.Verification
             }
             finally
             {
-                GraphicsSettings.GetRenderPipelineSettings<RenderGraphSettings>().enableRenderCompatibilityMode = oldMode;
+                SetCompatibility(oldMode);
                 GraphicsSettings.defaultRenderPipeline = string.IsNullOrEmpty(previous) ? null : AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>(previous);
                 using var restored = new SerializedObject(QualitySettings.GetQualitySettings());
                 for (int i = 0; i < levels.Length; i++)
