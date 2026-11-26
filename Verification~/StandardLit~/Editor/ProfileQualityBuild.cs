@@ -122,13 +122,13 @@ namespace Fieldwork.WebShaderBridge.Verification
             var sourceRenderer = File.ReadAllBytes("Assets/Forward.asset");
             var levels = UrpSettings.Levels(original);
             Require(levels.Length >= 2, "This fixture needs two tiers using the source pipeline.");
-            var finding = UrpSettings.Review(original).Single(f => f.issueUrl != null);
+            var finding = UrpSettings.Review(original).Single(f => f.alternative?.field == "m_AdditionalLightShadowsSupported");
             for (int i = 0; i < 2; i++)
             {
                 var before = Inventory.WebPipelines();
                 UrpSettings.Apply(i == 0 ? finding : finding.alternative, levels[i]);
                 var edited = Inventory.WebPipelines().Except(before).Single();
-                Require(!UrpSettings.Review(edited).Any(f => f.issueUrl != null), "The browser risk remained after a repair.");
+                Require(!UrpSettings.Review(edited).Any(f => f.alternative?.field == "m_AdditionalLightShadowsSupported"), "The browser risk remained after a repair.");
                 using var state = new SerializedObject(edited);
                 var target = state.FindProperty("m_RendererDataList").GetArrayElementAtIndex(0).objectReferenceValue;
                 using var mode = new SerializedObject(target);

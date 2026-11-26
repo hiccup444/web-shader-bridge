@@ -72,12 +72,18 @@ python standard-surfaces.py --editor <Unity-6.3.exe> --editor-version 6000.3.17f
 
 The profile fixture checks shared Web quality on 6.0. On 6.3 it also builds through the active profile, reads its default level in Chrome, and exercises an empty override, a non-default level and a read-only profile.
 
+For an Editor-only check of the stock URP inspectors, run the targeted material tests. The runner reads the URP and Test Framework versions bundled with that Editor and verifies the installed tarball. It writes a named result for each case to the test project's material-results.json.
+
+```text
+python standard-mapping.py --editor <Unity.exe> --editor-version <exact-version> --package <release.tgz> --project <empty-project>
+```
+
 ## Pack a release tarball
 
 From the repository root, archive the committed package directory. Use the version from its `package.json` in the filename.
 
 ```text
-git archive --format=tar.gz --prefix=package/ --output=com.fieldwork.web-shader-bridge-0.2.4.tgz HEAD:Packages/com.fieldwork.web-shader-bridge
+git archive --format=tar.gz --prefix=package/ --output=com.fieldwork.web-shader-bridge-0.2.4.tgz v0.2.4:Packages/com.fieldwork.web-shader-bridge
 ```
 
 ## Standard particle materials

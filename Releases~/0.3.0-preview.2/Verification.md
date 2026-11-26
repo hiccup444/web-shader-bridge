@@ -1,6 +1,6 @@
 # Web Shader Bridge 0.3.0-preview.2
 
-Tested the [UPM tarball](com.fieldwork.web-shader-bridge-0.3.0-preview.2.tgz) with SHA-256 `19a4ed674376ab07fd659dca1a7c7d18a08c59faafb2bdf36041a317a1f72214`. Its 97 files matched Git package tree `f85d6d1024b52465b32880f357b33102bbb0c874`. The [evidence archive](Verification.zip) includes the individual compiler decisions, Editor tests, source hashes, profile assignments and browser readbacks.
+Tested the [UPM tarball](https://github.com/hiccup444/web-shader-bridge/releases/download/v0.3.0-preview.2/com.fieldwork.web-shader-bridge-0.3.0-preview.2.tgz) with SHA-256 `19a4ed674376ab07fd659dca1a7c7d18a08c59faafb2bdf36041a317a1f72214`. Its 97 files matched Git package tree `f85d6d1024b52465b32880f357b33102bbb0c874`. The [evidence archive](https://github.com/hiccup444/web-shader-bridge/releases/download/v0.3.0-preview.2/Verification.zip) includes the individual compiler decisions, Editor tests, source hashes, profile assignments and browser readbacks.
 
 A separate fresh project installed the documented Git URL at `v0.3.0-preview.2`, resolved commit `822b05a681ba5f34ede607eb923f158c4880dc02` and imported Color Cards. The Git installation receipt records Unity's manifest fingerprint and Windows line-ending normalization.
 

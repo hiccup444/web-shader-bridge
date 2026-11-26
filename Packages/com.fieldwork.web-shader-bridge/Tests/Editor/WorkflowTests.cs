@@ -498,15 +498,20 @@ namespace Fieldwork.WebShaderBridge.Tests
             asset.FindProperty("m_MSAA").intValue = 4;
             asset.ApplyModifiedPropertiesWithoutUndo();
             var findings = UrpSettings.Review(pipeline).ToArray();
-            var risks = findings.Where(f => f.issueUrl != null).ToArray();
+            var risks = findings.Where(f => f.issues.Length != 0).ToArray();
             Assert.AreEqual(expectRisk ? 1 : 0, risks.Length);
-            Assert.IsTrue(findings.Any(f => f.field == "m_SupportsHDR" && f.issueUrl == null));
-            Assert.IsTrue(findings.Any(f => f.field == "m_MSAA" && f.issueUrl == null));
+            Assert.IsTrue(findings.Any(f => f.field == "m_SupportsHDR" && f.issues.Length == 0));
+            Assert.IsTrue(findings.Any(f => f.field == "m_MSAA" && f.issues.Length == 0));
             if (expectRisk)
             {
+                CollectionAssert.AreEqual(new[]
+                {
+                    ("UUM-79248", "https://issuetracker.unity.com/issues/22047"),
+                    ("UUM-111609", "https://issuetracker.unity.com/issues/13594")
+                }, risks[0].issues);
                 Assert.AreEqual("m_RenderingMode", risks[0].field);
                 Assert.AreEqual("m_AdditionalLightShadowsSupported", risks[0].alternative.field);
-                Assert.IsFalse(findings.Any(f => f.issueUrl == null && f.field == risks[0].alternative.field));
+                Assert.IsFalse(findings.Any(f => f.issues.Length == 0 && f.field == risks[0].alternative.field));
             }
         }
 

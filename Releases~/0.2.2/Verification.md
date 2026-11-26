@@ -2,7 +2,7 @@
 
 In Unity Package Manager, choose **Install package from git URL** and enter `https://github.com/hiccup444/web-shader-bridge.git#v0.2.2`.
 
-The [0.2.2 tarball](com.fieldwork.web-shader-bridge-0.2.2.tgz) has SHA-256 `8ae0654c2a1ce42d2852d61489dca146cdb1f897aa890a390e09c44e36d76c37`.
+The [0.2.2 tarball](https://github.com/hiccup444/web-shader-bridge/releases/download/v0.2.2/com.fieldwork.web-shader-bridge-0.2.2.tgz) has SHA-256 `8ae0654c2a1ce42d2852d61489dca146cdb1f897aa890a390e09c44e36d76c37`.
 
 With Web active, right-click a material and choose **Web Shader Bridge > Preview for WebGL 2**. The preview shows the shader, material keywords, proposed source changes and fallback mappings. Choose **Save Web shader copy** to export a verified candidate. To use substitutions in a player, open **Tools > Web Shader Bridge**, preview the project and apply the reviewed plan before building normally.
 
@@ -70,4 +70,4 @@ All six completed reports were recovered from the original run directories. The 
 
 The updated ZIP puts all 1,060 rows and their diagnostics in `compiler-cases.tsv`. It preserves the 47-row original under `historical/cutoff/compiler-cases.tsv`, includes the six raw TSVs and records counts and checksums in `compiler/manifest.json`.
 
-[Download the verification evidence](Verification.zip).
+[Download the verification evidence](https://github.com/hiccup444/web-shader-bridge/releases/download/v0.2.2/Verification.zip).

@@ -54,7 +54,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                                 EditorGUILayout.HelpBox("Ready to build. Your Web material plan is up to date.", MessageType.Info);
                                 if (GUILayout.Button("Open Build Profiles")) EditorApplication.ExecuteMenuItem("File/Build Profiles");
                             }
-                            int risks = review.qualityFindings.Count(f => f.issueUrl != null || f.webIncompatible);
+                            int risks = review.qualityFindings.Count(f => f.issues.Length != 0 || f.webIncompatible);
                             section = GUILayout.Toolbar(section, new[] { "Materials", risks == 0 ? "Rendering settings" : "Rendering settings (" + risks + " at risk)" });
                             EditorGUILayout.Space();
                             if (section == 0)

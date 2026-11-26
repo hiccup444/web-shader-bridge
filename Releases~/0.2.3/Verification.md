@@ -6,7 +6,7 @@ In Unity Package Manager, choose **Install package from git URL** and paste this
 https://github.com/hiccup444/web-shader-bridge.git?path=/Packages/com.fieldwork.web-shader-bridge#v0.2.3
 ```
 
-The [UPM tarball](com.fieldwork.web-shader-bridge-0.2.3.tgz) has SHA-256 `02bab71efaf7e25116f5817498b66b7843e401a7a6557c1f422f3c9f822d47b1`.
+The [UPM tarball](https://github.com/hiccup444/web-shader-bridge/releases/download/v0.2.3/com.fieldwork.web-shader-bridge-0.2.3.tgz) has SHA-256 `02bab71efaf7e25116f5817498b66b7843e401a7a6557c1f422f3c9f822d47b1`.
 
 This release moves the Unity package into `Packages/com.fieldwork.web-shader-bridge`. Maintainers run the [release fixtures](../../Verification~/README.md) from the repository checkout.
 

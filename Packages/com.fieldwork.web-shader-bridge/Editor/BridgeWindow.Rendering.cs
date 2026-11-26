@@ -22,14 +22,14 @@ namespace Fieldwork.WebShaderBridge.Editor
             foreach (var item in incompatible) DrawFinding(item);
             if (audit.projectorSetup.Count > 0) EditorGUILayout.LabelField("Projector visibility", EditorStyles.boldLabel);
             foreach (string setup in audit.projectorSetup.OrderBy(s => s)) EditorGUILayout.LabelField(setup, EditorStyles.wordWrappedLabel);
-            var risks = audit.qualityFindings.Where(f => f.issueUrl != null).ToArray();
+            var risks = audit.qualityFindings.Where(f => f.issues.Length != 0).ToArray();
             if (risks.Length != 0) EditorGUILayout.LabelField("Likely to break on affected browsers", EditorStyles.boldLabel);
             foreach (var item in risks) DrawFinding(item);
             if (audit.graphIssues.Any(i => i.blocking)) EditorGUILayout.LabelField("Required for this build", EditorStyles.boldLabel);
             DrawGraphIssues(audit.graphIssues.Where(i => i.blocking));
             if (audit.graphIssues.Any(i => !i.blocking)) EditorGUILayout.LabelField("Check these camera draws", EditorStyles.boldLabel);
             DrawGraphIssues(audit.graphIssues.Where(i => !i.blocking));
-            var options = audit.qualityFindings.Where(f => f.issueUrl == null && !f.webIncompatible).ToArray();
+            var options = audit.qualityFindings.Where(f => f.issues.Length == 0 && !f.webIncompatible).ToArray();
             if (options.Length != 0)
             {
                 showOptions = EditorGUILayout.Foldout(showOptions, "Optional speedups (" + options.Length + ")", true);
@@ -70,7 +70,8 @@ namespace Fieldwork.WebShaderBridge.Editor
             {
                 EditorGUILayout.LabelField(item.title, EditorStyles.boldLabel);
                 EditorGUILayout.LabelField(item.reason, EditorStyles.wordWrappedLabel);
-                if (item.issueUrl != null && GUILayout.Button("Unity issue UUM-79248", EditorStyles.linkLabel)) Application.OpenURL(item.issueUrl);
+                foreach (var issue in item.issues)
+                    if (GUILayout.Button("Unity issue " + issue.id, EditorStyles.linkLabel)) Application.OpenURL(issue.url);
                 if (item.pipeline) DrawSettingAction(item);
                 if (GUILayout.Button("Inspect " + item.asset.name, EditorStyles.linkLabel)) Selection.activeObject = item.asset;
             }

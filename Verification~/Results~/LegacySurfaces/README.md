@@ -3,7 +3,7 @@
 This candidate offers Web-only replacements for four stock Built-in materials used in URP. In Package Manager, choose **Install package from git URL** and paste the following URL.
 
 ```text
-https://github.com/hiccup444/web-shader-bridge.git?path=/Packages/com.fieldwork.web-shader-bridge#legacy-surface-review
+https://github.com/hiccup444/web-shader-bridge.git?path=/Packages/com.fieldwork.web-shader-bridge#v0.3.0-preview.6
 ```
 
 Right-click a material in the Project window, choose **Web Shader Bridge > Preview for WebGL 2**, then review the suggested shader and choose **Use ... on Web**.
@@ -17,7 +17,7 @@ Right-click a material in the Project window, choose **Web Shader Bridge > Previ
 
 If an earlier Lit replacement made a Legacy Diffuse material opaque, open **Upgrade earlier material replacements** and choose **Use Simple Lit surface settings on Web**. The bridge checks whether the new shader can keep your property and keyword mappings. An override that would turn off the cutout opens for manual review.
 
-The [candidate tarball](com.fieldwork.web-shader-bridge-0.3.0-preview.6-3b2f864ed452.tgz) has SHA-256 `c9d38e0fe82e7860c94433115d6e3a4a3b296b532e10b9d41ea423b50e9d4ec0`. All 99 files match the package tree. The [evidence archive](Evidence.zip) includes named Editor results, browser and Windows receipts, and detailed compiler rows.
+The [candidate tarball](https://github.com/hiccup444/web-shader-bridge/releases/download/v0.3.0-preview.6/com.fieldwork.web-shader-bridge-0.3.0-preview.6-3b2f864ed452.tgz) has SHA-256 `c9d38e0fe82e7860c94433115d6e3a4a3b296b532e10b9d41ea423b50e9d4ec0`. All 99 files match the package tree. The [evidence archive](https://github.com/hiccup444/web-shader-bridge/releases/download/v0.3.0-preview.6/Evidence.zip) includes named Editor results, browser and Windows receipts, and detailed compiler rows.
 
 ## Completed on this tarball
 

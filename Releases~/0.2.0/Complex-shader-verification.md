@@ -1,6 +1,6 @@
 # Web Shader Bridge 0.2.0 verification
 
-Release artifact: com.fieldwork.web-shader-bridge-0.2.0.tgz
+Release artifact: [com.fieldwork.web-shader-bridge-0.2.0.tgz](https://github.com/hiccup444/web-shader-bridge/releases/download/v0.2.0/com.fieldwork.web-shader-bridge-0.2.0.tgz)
 
 SHA-256: f817b157ff087a4772cee8120d0c48bd490fce35b7548d3cbb2c3ace8089d09f
 
@@ -57,4 +57,4 @@ The gallery compares a 320 x 320 pixel readback against a reference after the li
 
 External Addressables catalogs and bundles need their own Web materials and content builds. Register player-side materials, prefabs and other serialized roots for dynamic loads. Runtime-only shader selection, global keyword changes, project renderer features and target-device limits need a player test. Each WebGL-incompatible GPU effect needs an authored raster or CPU implementation.
 
-See WebGL-shader-checks.png for the browser captures and Shader-verification-evidence.zip for the per-case data.
+See WebGL-shader-checks.png for the browser captures and [Shader-verification-evidence.zip](https://github.com/hiccup444/web-shader-bridge/releases/download/v0.2.0/Shader-verification-evidence.zip) for the per-case data.

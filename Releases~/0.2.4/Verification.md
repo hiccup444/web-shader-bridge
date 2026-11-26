@@ -1,8 +1,8 @@
 # Web Shader Bridge 0.2.4
 
-Install the [0.2.4 tarball](com.fieldwork.web-shader-bridge-0.2.4.tgz) from Unity Package Manager or use the Git URL in the [setup guide](../../README.md).
+Install the [0.2.4 tarball](https://github.com/hiccup444/web-shader-bridge/releases/download/v0.2.4/com.fieldwork.web-shader-bridge-0.2.4.tgz) from Unity Package Manager or use the Git URL in the [setup guide](https://github.com/hiccup444/web-shader-bridge/blob/v0.2.4/README.md).
 
-The tarball has SHA-256 `b75c32a3a1443c7ad8160f2e2c288a566b49ae5d3909fd37d667bb0b238efd64`. All 85 files matched package tree `5d9b5baaf335431c2ae5a95326a5091b84bb7d51`. The [verification archive](Verification.zip) contains the raw compiler tables, individual decisions, Unity test results and player readbacks.
+The tarball has SHA-256 `b75c32a3a1443c7ad8160f2e2c288a566b49ae5d3909fd37d667bb0b238efd64`. All 85 files matched package tree `5d9b5baaf335431c2ae5a95326a5091b84bb7d51`. The [verification archive](https://github.com/hiccup444/web-shader-bridge/releases/download/v0.2.4/Verification.zip) contains the raw compiler tables, individual decisions, Unity test results and player readbacks.
 
 A fresh Unity project installed the published Git tag and imported Color Cards. All 85 tagged files matched the tarball. The Windows checkout used CRLF for 82 text files, and UPM added its fingerprint to the installed manifest. See the [Git installation receipt](Git-install.json).
 

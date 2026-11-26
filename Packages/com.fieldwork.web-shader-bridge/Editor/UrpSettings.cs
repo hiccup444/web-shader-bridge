@@ -17,7 +17,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         internal Object asset;
         internal int renderer = -1, feature = -1, value;
         internal string title, reason, field, action;
-        internal string issueUrl;
+        internal (string id, string url)[] issues = Array.Empty<(string, string)>();
         internal bool webIncompatible;
         internal UrpFinding alternative;
     }
@@ -99,7 +99,11 @@ namespace Fieldwork.WebShaderBridge.Editor
                 {
                     var risk = Renderer("m_RenderingMode", "Forward+ with additional light shadows",
                         pipeline.name + " / " + source.name + ": Unity reported freezes and missing lit objects on affected Windows Chrome versions. Switch this renderer to Forward to keep shadows, or keep Forward+ and turn off additional light shadows for this quality.", "Use Forward");
-                    risk.issueUrl = "https://issuetracker.unity.com/issues/22047";
+                    risk.issues = new[]
+                    {
+                        ("UUM-79248", "https://issuetracker.unity.com/issues/22047"),
+                        ("UUM-111609", "https://issuetracker.unity.com/issues/13594")
+                    };
                     risk.alternative = Setting("m_AdditionalLightShadowsSupported", "Keep Forward+ without additional light shadows", "", "Turn off additional light shadows", 0);
                     warnedAboutShadows = true;
                     yield return risk;

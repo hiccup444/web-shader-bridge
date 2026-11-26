@@ -1,10 +1,12 @@
 # Compatibility
 
+The [preview.7 verification report](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.7/Releases~/0.3.0-preview.7/Verification.md) lists the exact Editor and URP versions exercised with the current package. The [preview.6 material checks](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.7/Verification~/Results~/LegacySurfaces/README.md) cover Legacy Diffuse fade and cutout and the Legacy and Mobile VertexLit Blended particles. Legacy Transparent/Specular needs a separate fallback.
+
 The [preview 3 report](https://github.com/hiccup444/web-shader-bridge/blob/main/Releases~/0.3.0-preview.3/Verification.md) records the release checks for stock URP decals, camera texture timing and shared renderer features. The [preview 2 report](https://github.com/hiccup444/web-shader-bridge/blob/main/Releases~/0.3.0-preview.2/Verification.md) covers Built-in Standard materials in URP, browser-specific lighting warnings and Web profile quality repairs. The [preview 1 report](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.1/Releases~/0.3.0-preview.1/Verification.md) records the tests for the material review window, Web quality settings and Shader Graph samples. The matrix below identifies the Editor and pipeline used for each earlier release check.
 
 The release baseline is Unity 6000.0.65f1 (a18e2220bd50) on Windows x64. Install Web Build Support from the same editor installation. Select WebGL 2 in the Web graphics settings.
 
-The table includes checks from earlier releases. The [0.2.4 verification report](https://github.com/hiccup444/web-shader-bridge/blob/main/Releases~/0.2.4/Verification.md) lists the runs completed against this tarball.
+The table includes checks from earlier releases. The [0.2.4 verification report](https://github.com/hiccup444/web-shader-bridge/blob/main/Releases~/0.2.4/Verification.md) lists the runs completed against the 0.2.4 tarball.
 
 | Configuration tested | Result |
 | --- | --- |

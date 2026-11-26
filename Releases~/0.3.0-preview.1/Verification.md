@@ -1,6 +1,6 @@
 # Web Shader Bridge 0.3.0-preview.1
 
-The [preview tarball](com.fieldwork.web-shader-bridge-0.3.0-preview.1.tgz) has SHA-256 `430c26120c85b84d7494e7f83ba43424b8169c0e454e9709562c2151e1202e48`. All 97 files matched Git package tree `0baad02b2c376b6cd54354d668a6635b7cce0c03`. The [evidence archive](Verification.zip) contains the individual compiler results, both Shader Graph sample runs, Editor test cases and player readbacks.
+The [preview tarball](https://github.com/hiccup444/web-shader-bridge/releases/download/v0.3.0-preview.1/com.fieldwork.web-shader-bridge-0.3.0-preview.1.tgz) has SHA-256 `430c26120c85b84d7494e7f83ba43424b8169c0e454e9709562c2151e1202e48`. All 97 files matched Git package tree `0baad02b2c376b6cd54354d668a6635b7cce0c03`. The [evidence archive](https://github.com/hiccup444/web-shader-bridge/releases/download/v0.3.0-preview.1/Verification.zip) contains the individual compiler results, both Shader Graph sample runs, Editor test cases and player readbacks.
 
 A fresh Unity 6000.0.65f1 project installed the published Git URL and imported Color Cards. All 97 files at the tag matched the tarball. Unity installed 95 text files with Windows line endings and added its fingerprint to the package manifest. See the [Git installation receipt](Git-install.json).
 

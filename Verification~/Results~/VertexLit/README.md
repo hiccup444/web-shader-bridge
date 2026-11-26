@@ -2,7 +2,7 @@
 
 This branch adds a Web-only replacement for the stock Legacy and Mobile VertexLit Blended particle shaders. In a URP project, preview the material and choose **Use URP/Particles/Lit on Web**. The preview describes differences in lighting, output alpha, UV transforms and Mobile fog. Existing generic rules can be reviewed and upgraded in the material window.
 
-The [candidate tarball](com.fieldwork.web-shader-bridge-0.3.0-preview.5-0df9a67f2d26.tgz) has SHA-256 `a628b5ad3d6dd154716ac5b9a55ff9ac40264aa83d33fc3b6e1efa0771db1ceb`. The [evidence archive](Evidence.zip) contains the named tests, seven frames per comparison, browser counts and Windows receipts.
+The [candidate tarball](https://github.com/hiccup444/web-shader-bridge/releases/download/v0.3.0-preview.5/com.fieldwork.web-shader-bridge-0.3.0-preview.5-0df9a67f2d26.tgz) has SHA-256 `a628b5ad3d6dd154716ac5b9a55ff9ac40264aa83d33fc3b6e1efa0771db1ceb`. The [evidence archive](https://github.com/hiccup444/web-shader-bridge/releases/download/v0.3.0-preview.5/Evidence.zip) contains the named tests, seven frames per comparison, browser counts and Windows receipts.
 
 | Run | Chrome | Firefox | Windows |
 | --- | --- | --- | --- |

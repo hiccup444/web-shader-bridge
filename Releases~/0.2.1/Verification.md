@@ -1,6 +1,6 @@
 # Web Shader Bridge 0.2.1
 
-Install the [UPM tarball](com.fieldwork.web-shader-bridge-0.2.1.tgz) through Package Manager. Its SHA-256 is `f83f7679507dfd49c654816374f3f9627e20beb411c56a82dfd357d5741f510b`.
+Install the [UPM tarball](https://github.com/hiccup444/web-shader-bridge/releases/download/v0.2.1/com.fieldwork.web-shader-bridge-0.2.1.tgz) through Package Manager. Its SHA-256 is `f83f7679507dfd49c654816374f3f9627e20beb411c56a82dfd357d5741f510b`.
 
 To install this version from Git, choose **Install package from git URL** and enter `https://github.com/hiccup444/web-shader-bridge.git#v0.2.1`.
 
@@ -58,4 +58,4 @@ The baseline is Unity 6000.0.65f1 and URP 17.0.4 on Windows x64. Hardware Chromi
 
 Supply a raster or CPU implementation for required compute, tessellation and geometry stages. A saved fallback changes the appearance according to that shader and its property mapping. Catalogs and AssetBundles build separately. A Web catalog needs compatible materials in its own groups. For script-created materials, external keyword changes and custom renderer features, register representative assets and exercise the actual draw in a player.
 
-The [verification archive](Verification.zip) contains per-case compiler decisions, browser measurements, Editor test results, build observations, source hashes and independent control results. The [fixture instructions](../../Verification~/README.md) describe how to rerun the sample from the tarball.
+The [verification archive](https://github.com/hiccup444/web-shader-bridge/releases/download/v0.2.1/Verification.zip) contains per-case compiler decisions, browser measurements, Editor test results, build observations, source hashes and independent control results. The [fixture instructions](../../Verification~/README.md) describe how to rerun the sample from the tarball.
