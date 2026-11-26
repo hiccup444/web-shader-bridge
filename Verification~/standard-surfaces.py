@@ -87,8 +87,8 @@ else:
     unity("StandardSurfaceBuild.Windows", "Win64")
     run(project / "Players/Desktop/StandardSurfaces.exe", "-batchmode", "-logFile", project / "desktop.log")
     desktop = (project / "desktop.log").read_text(errors="replace")
-    windows = re.search(r"^STANDARD_ORIGINALS PASS (Direct3D11|Direct3D12)$", desktop, re.M)
-    if not windows:
+    windows = re.findall(r"^STANDARD_ORIGINALS (.+)$", desktop, re.M)
+    if windows not in (["PASS Direct3D11"], ["PASS Direct3D12"]):
         raise RuntimeError("The Windows player did not confirm the source shaders.")
 
 lock = json.loads((packages / "packages-lock.json").read_text())["dependencies"]
@@ -99,6 +99,6 @@ if lock["com.unity.render-pipelines.universal"]["version"] != urp:
 receipt = dict(version=manifest["version"], sha256=digest, suite=args.suite, editor=args.editor_version,
                urp=lock["com.unity.render-pipelines.universal"]["version"])
 if args.suite == "materials":
-    receipt["windows_api"] = windows[1]
+    receipt["windows_api"] = windows[0].split()[1]
 (project / "verification.json").write_text(json.dumps(receipt, indent=2) + "\n")
 print(json.dumps(receipt))

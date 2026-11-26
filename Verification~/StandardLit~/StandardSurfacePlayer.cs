@@ -1,4 +1,3 @@
-using System;
 using System.Collections;
 using System.Linq;
 using UnityEngine;
@@ -73,7 +72,16 @@ namespace Fieldwork.WebShaderBridge.Verification
             Debug.Log("STANDARD_SURFACES " + (ok ? "PASS " : "FAIL ") + SystemInfo.graphicsDeviceType);
 #else
             yield return null;
-            bool ok = sources.All(s => s.sharedMaterial.shader.name.StartsWith("Standard", StringComparison.Ordinal));
+            string[] names = { "Matte", "Glossy", "Cutout", "Fade", "Transparent", "Metallic map", "Specular map", "Fade with albedo gloss" };
+            bool ok = sources.Length == names.Length;
+            for (int i = 0; i < sources.Length && i < names.Length; i++)
+            {
+                var material = sources[i].sharedMaterial;
+                string expected = names[i] == "Specular map" ? "Standard (Specular setup)" : "Standard";
+                bool matches = material && material.name == names[i] && material.shader && material.shader.name == expected;
+                Debug.Log("STANDARD_ORIGINAL " + names[i] + " shader=" + (material && material.shader ? material.shader.name : "missing") + " pass=" + matches);
+                ok &= matches;
+            }
             Debug.Log("STANDARD_ORIGINALS " + (ok ? "PASS " : "FAIL ") + SystemInfo.graphicsDeviceType);
             Application.Quit(ok ? 0 : 1);
 #endif
