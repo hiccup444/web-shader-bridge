@@ -94,7 +94,7 @@ def check_results(lines, outcome):
             raise ValueError(line)
         case, different, visible, shader, passed = match.groups()
         target = "Universal Render Pipeline/Particles/" + case.split()[0]
-        if shader != target or int(visible) <= 100 or (int(different) <= 16) != (passed == "True"):
+        if shader != target or not 100 < int(visible) <= 112 * 112 or int(different) > 112 * 112 or (int(different) <= 16) != (passed == "True"):
             raise ValueError(line)
         if passed == "False":
             failed.add(case)
@@ -103,7 +103,7 @@ def check_results(lines, outcome):
         if not match:
             raise ValueError(line)
         label, count = match.groups()
-        if not (int(count) <= 16 if label in SAME else int(count) > 100):
+        if int(count) > 112 * 112 or not (int(count) <= 16 if label in SAME else int(count) > 100):
             raise ValueError(line)
     if outcome == "PASS" and failed or outcome == "FAIL" and "Unlit Fade" not in failed:
         raise ValueError("Unexpected particle result for " + outcome + ": " + str(sorted(failed)))

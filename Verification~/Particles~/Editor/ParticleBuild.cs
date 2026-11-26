@@ -35,8 +35,15 @@ namespace Fieldwork.WebShaderBridge.Verification
             if (material.HasProperty(name)) material.SetFloat(name, value);
         }
 
+        public static void UseLinearColor()
+        {
+            PlayerSettings.colorSpace = ColorSpace.Linear;
+            AssetDatabase.SaveAssets();
+        }
+
         public static void Prepare()
         {
+            File.WriteAllText("particle-color-space.txt", PlayerSettings.colorSpace.ToString());
             if (!AssetDatabase.IsValidFolder(Folder)) AssetDatabase.CreateFolder("Assets", "ParticlePairs");
             var data = ScriptableObject.CreateInstance<UniversalRendererData>();
             data.copyDepthMode = CopyDepthMode.AfterOpaques;

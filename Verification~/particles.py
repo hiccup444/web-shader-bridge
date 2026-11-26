@@ -13,6 +13,7 @@ parser = argparse.ArgumentParser(description="Build particle replacements from a
 parser.add_argument("--editor", required=True, type=Path)
 parser.add_argument("--editor-version", choices=("6000.0.65f1", "6000.3.17f1"), default="6000.0.65f1")
 parser.add_argument("--project", required=True, type=Path)
+parser.add_argument("--color-space", choices=("Gamma", "Linear"), default="Gamma")
 parser.add_argument("--package", required=True, type=Path)
 parser.add_argument("--expect-regression", action="store_true", help="Reproduce the original opaque Fade mapping on preview.3.")
 args = parser.parse_args()
@@ -63,7 +64,11 @@ def browser(script, marker, outcome):
     cases, controls = check_results(lines, outcome)
     return {"cases": cases, "controls": controls, "log_sha256": sha256(path.read_bytes()).hexdigest()}
 
+if args.color_space == "Linear":
+    unity("UseLinearColor")
 unity("Prepare")
+if (project / "particle-color-space.txt").read_text() != args.color_space:
+    raise RuntimeError("Unity did not prepare the requested color space.")
 before = source_hashes()
 pipeline = project / "Assets/ParticlePairs/Pipeline.asset"
 def authored_pipeline():
@@ -86,7 +91,7 @@ if args.expect_regression:
 elif different:
     raise RuntimeError("Unexpected generated material state: " + str(different[:5]))
 evidence = {"version": manifest["version"], "sha256": digest, "editor": args.editor_version, "urp": urp,
-            "web_fixture": web_fixture, "source_before": before, "source_after": after, "state_comparisons": len(states), "state_differences": different}
+            "web_fixture": web_fixture, "color_space": args.color_space, "source_before": before, "source_after": after, "state_comparisons": len(states), "state_differences": different}
 outcome = "FAIL" if args.expect_regression else "PASS"
 evidence["chrome"] = browser("smoke.mjs", "PARTICLE_PAIRS", outcome)
 if not args.expect_regression:
