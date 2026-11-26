@@ -1,5 +1,5 @@
 import argparse
-from particle_results import CASES, check_results, check_states
+from particle_results import check_camera, check_results, check_states, check_windows
 import csv
 from hashlib import sha256
 import json
@@ -49,6 +49,9 @@ def unity(method, target="WebGL"):
     print(method, flush=True)
     run(args.editor.resolve(), "-batchmode", "-quit", "-buildTarget", target, "-projectPath", project, "-job-worker-count", "3",
         "-logFile", project / (method + ".log"), "-executeMethod", "Fieldwork.WebShaderBridge.Verification.ParticleBuild." + method)
+def fixture_hashes():
+    return {f.relative_to(project).as_posix(): sha256(f.read_bytes()).hexdigest() for f in sorted(scripts.rglob("*.cs"))}
+
 def source_hashes():
     folder = project / "Assets/ParticlePairs"
     files = [f for f in folder.iterdir() if f.is_file()] + [project / "Assets/ParticlePairs.unity"]
@@ -66,7 +69,10 @@ pipeline = project / "Assets/ParticlePairs/Pipeline.asset"
 def authored_pipeline():
     return [line for line in pipeline.read_text().splitlines() if not line.lstrip().startswith("m_Prefilter")]
 authored = authored_pipeline()
+web_fixture = fixture_hashes()
 unity("Web")
+if fixture_hashes() != web_fixture:
+    raise RuntimeError("The Web particle fixture changed during the build.")
 after = source_hashes()
 changed = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
 if changed - {"Assets/ParticlePairs/Pipeline.asset"} or authored != authored_pipeline():
@@ -80,7 +86,7 @@ if args.expect_regression:
 elif different:
     raise RuntimeError("Unexpected generated material state: " + str(different[:5]))
 evidence = {"version": manifest["version"], "sha256": digest, "editor": args.editor_version, "urp": urp,
-            "source_before": before, "source_after": after, "state_comparisons": len(states), "state_differences": different}
+            "web_fixture": web_fixture, "source_before": before, "source_after": after, "state_comparisons": len(states), "state_differences": different}
 outcome = "FAIL" if args.expect_regression else "PASS"
 evidence["chrome"] = browser("smoke.mjs", "PARTICLE_PAIRS", outcome)
 if not args.expect_regression:
@@ -93,17 +99,20 @@ if not args.expect_regression:
             raise RuntimeError("Missing material variant result: " + method)
         evidence[method] = next(line for line in log.splitlines() if line.startswith(marker))
     evidence["camera_checks"] = (project / "particle-camera.tsv").read_text().splitlines()[1:]
-    if len(evidence["camera_checks"]) != 7:
-        raise RuntimeError("Missing particle camera dependency results.")
+    with (project / "particle-camera.tsv").open(encoding="utf-8-sig") as table:
+        check_camera(list(csv.DictReader(table, delimiter="\t")))
+    desktop_fixture = fixture_hashes()
     unity("Windows", "Win64")
+    if desktop_fixture != fixture_hashes():
+        raise RuntimeError("The particle fixture changed during the Windows build.")
+    evidence["windows_fixture"] = desktop_fixture
     run(project / "Players/Desktop/Particles.exe", "-batchmode", "-force-d3d11", "-logFile", project / "desktop.log")
     lines = (project / "desktop.log").read_text(errors="replace").splitlines()
-    originals = [s for s in lines if s.startswith("PARTICLE_ORIGINAL ")]
-    if len(originals) != len(CASES) or {s[18:].split(" shader=")[0] for s in originals} != CASES or any(not s.endswith("pass=True") for s in originals):
-        raise RuntimeError("The Windows player did not confirm every particle source.")
-    if "PARTICLE_ORIGINALS PASS Direct3D11" not in lines:
-        raise RuntimeError("Missing Windows particle originals result.")
-    evidence["windows_originals"] = originals
+    evidence["windows_originals"] = check_windows(lines)
+    desktop_sources = source_hashes()
+    if {k for k in before.keys() | desktop_sources.keys() if before.get(k) != desktop_sources.get(k)} - {"Assets/ParticlePairs/Pipeline.asset"} or authored_pipeline() != authored:
+        raise RuntimeError("The Windows build changed a particle source asset.")
+    evidence["source_after_windows"] = desktop_sources
 lock = json.loads((packages / "packages-lock.json").read_text())["dependencies"]
 if lock[name]["source"] != "local-tarball" or lock[name]["version"] != "file:" + archive.name or lock["com.unity.render-pipelines.universal"]["version"] != urp:
     raise RuntimeError("Unexpected player package dependencies.")

@@ -1,5 +1,5 @@
 import unittest
-from particle_results import CASES, CONTROLS, SAME, STATE_KEYS, check_results, check_states
+from particle_results import CAMERA_CASES, CASES, CONTROLS, SAME, STATE_KEYS, check_camera, check_results, check_states, check_windows, reference_state
 
 class ParticleResultsTests(unittest.TestCase):
     def setUp(self):
@@ -25,12 +25,36 @@ class ParticleResultsTests(unittest.TestCase):
 
     def test_valid_results_and_all_material_state_rows(self):
         self.assertEqual(len(check_results(self.lines, "PASS")[0]), 22)
-        rows = [dict(case=case, property=prop, expected="1", converted="1") for case in CASES
-                for prop in STATE_KEYS | ({"_Smoothness"} if case.startswith("Lit ") else set())]
+        rows = []
+        for case in CASES:
+            for prop in STATE_KEYS | ({"_Smoothness"} if case.startswith("Lit ") else set()):
+                value = "False" if prop.isupper() else "(0.00, 0.00)" if prop.startswith("uv") else "0"
+                value = reference_state(case).get(prop, value)
+                rows.append(dict(case=case, property=prop, expected=value, converted=value))
         self.assertEqual(check_states(rows), [])
+        with self.assertRaisesRegex(ValueError, "Invalid particle state value"):
+            check_states([dict(r, expected="", converted="") for r in rows])
+        with self.assertRaisesRegex(ValueError, "Incorrect native particle blend"):
+            check_states([dict(r, expected="0", converted="0") if r["case"] == "Unlit Subtractive" and r["property"] == "_BlendOp" else r for r in rows])
         rows[-1] = rows[0]
         with self.assertRaisesRegex(ValueError, "repeated particle material property"):
             check_states(rows)
+
+    def test_camera_rejects_silent_missing_depth(self):
+        rows = [dict(case=case, texture=texture, expected="False", blocking="False", setting="") for case, (texture, _) in CAMERA_CASES.items()]
+        with self.assertRaisesRegex(ValueError, "camera dependency"):
+            check_camera(rows)
+
+    def test_desktop_uses_source_shaders_and_one_result(self):
+        rows = ["PARTICLE_ORIGINAL " + case + " shader=Particles/Standard " +
+                ("Surface" if case.startswith("Lit ") else "Unlit") + " pass=True" for case in CASES]
+        rows.append("PARTICLE_ORIGINALS PASS Direct3D11")
+        self.assertEqual(len(check_windows(rows)), 22)
+        with self.assertRaisesRegex(ValueError, "player result"):
+            check_windows(rows + ["PARTICLE_ORIGINALS FAIL Direct3D11"])
+        rows[0] = rows[0].replace("Particles/Standard", "URP/Particles")
+        with self.assertRaisesRegex(ValueError, "material"):
+            check_windows(rows)
 
 if __name__ == "__main__":
     unittest.main()

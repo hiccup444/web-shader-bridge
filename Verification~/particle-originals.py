@@ -1,3 +1,4 @@
+from particle_results import CASES
 import argparse
 import csv
 from hashlib import sha256
@@ -55,18 +56,24 @@ images = {}
 for mode in ("BuiltIn", "Urp"):
     run(args.editor.resolve(), "-batchmode", "-quit", "-projectPath", project, "-buildTarget", "WebGL", "-job-worker-count", "3",
         "-logFile", project / (mode + ".log"), "-executeMethod", "Fieldwork.WebShaderBridge.Verification.ParticleNative." + mode)
+    if any(project.glob("frame-*.png")):
+        raise RuntimeError("Unexpected frames left from another capture.")
     run("node", fixtures / "Browser~/smoke.mjs", project, "PARTICLE_CAPTURE")
     dest = project / ("frames-" + mode)
     dest.mkdir()
     log = project / "browser.log"
     frames = re.findall(r"^PARTICLE_NATIVE_FRAME (\d+) (.+?) visible=(\d+) shader=(.+?)\s*$", log.read_text(errors="replace"), re.M)
-    if len(frames) < 24 or len({row[1] for row in frames}) != len(frames):
+    extras = {"Unlit reverse subtract", "Unlit multiply camera fade", "Unlit premultiplied atlas", "Unlit premultiplied atlas camera fade"}
+    if len(frames) != len(CASES | extras) or {row[1] for row in frames} != CASES | extras:
         raise RuntimeError("Incomplete native frames: " + mode)
     names = [(0, "Background")] + [(int(i), label) for i, label, visible, shader in frames]
     if {n for n, _ in names} != set(range(len(names))):
         raise RuntimeError("Missing native frame index: " + mode)
+    captured = re.findall(r"^Field frame (\d+) at 0$", log.read_text(errors="replace"), re.M)
+    if sorted(map(int, captured)) != sorted(i for i, _ in names):
+        raise RuntimeError("The browser did not capture every native frame: " + mode)
     for i, label in names:
-        shutil.copy2(project / ("frame-" + str(i) + ".png"), dest / (str(i) + ".png"))
+        (project / ("frame-" + str(i) + ".png")).replace(dest / (str(i) + ".png"))
     write(dest / "labels.json", frames)
     shutil.copy2(log, dest / "browser.log")
     images[mode] = {label: dest / (str(i) + ".png") for i, label in names}
