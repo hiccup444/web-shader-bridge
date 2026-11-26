@@ -242,7 +242,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (choices.Length == 0) return;
             destination = EditorGUILayout.Popup("Web replacement", destination, choices.Select(s => s.name.Replace("Universal Render Pipeline/", "")).ToArray());
             var rule = FallbackSuggestions.Suggest(material, choices[destination]);
-            if (StandardParticles.IsSource(material) && (!StandardParticles.ValidMode(material) || material.GetFloat("_Mode") == 5 && !rule.standardParticles))
+            if (StandardParticles.IsSource(material) && (!StandardParticles.ValidMode(material) || StandardParticles.Mode(material) == 5 && !rule.standardParticles))
             {
                 string reason = StandardParticles.ValidMode(material) ? "Choose the matching URP particle shader to keep subtractive blending, or assign a custom replacement." :
                     StandardParticles.Description(material);
@@ -273,7 +273,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         void DrawStandardUpgrades()
         {
             if (earlierStandard.Length == 0) return;
-            showEarlierStandard = EditorGUILayout.Foldout(showEarlierStandard, "Upgrade earlier Standard replacements (" + earlierStandard.Length + ")", true);
+            showEarlierStandard = EditorGUILayout.Foldout(showEarlierStandard, "Upgrade earlier material replacements (" + earlierStandard.Length + ")", true);
             if (!showEarlierStandard) return;
             foreach (var material in earlierStandard) DrawEarlierMapping(material);
         }
@@ -288,7 +288,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 EditorGUILayout.LabelField(material.name, EditorStyles.boldLabel);
                 EditorGUILayout.LabelField("This Web replacement uses the earlier property mapping. " +
                     (particle ? StandardParticles.Description(material) : StandardLit.Description(material)), EditorStyles.wordWrappedLabel);
-                EditorGUILayout.LabelField(particle ? "Use the source particle blend, flipbook and fade settings." :
+                EditorGUILayout.LabelField(particle ? "Use the source particle settings for this Web replacement." :
                     "Use the Standard material's surface mode, workflow and smoothness in place of any earlier mappings for those settings.", EditorStyles.wordWrappedMiniLabel);
                 if (!GUILayout.Button(particle ? "Use particle settings on Web" : "Use Standard surface settings on Web")) return;
                 UseReplacement(material, FallbackSuggestions.UpgradeStandard(material, current));

@@ -127,6 +127,46 @@ namespace Fieldwork.WebShaderBridge.Tests
         }
 
 #if FIELDWORK_TEST_URP
+        [TestCase("Legacy Shaders/Particles/VertexLit Blended", true)]
+        [TestCase("Mobile/Particles/VertexLit Blended", false)]
+        public void VertexLitParticleReplacementKeepsTransparencyAndTexturedEmission(string sourceName, bool emission)
+        {
+            var source = new Material(Shader.Find(sourceName));
+            Material copy = null;
+            try
+            {
+                Color color = emission ? new Color(.2f, .4f, .1f, 0) : Color.black;
+                source.SetColor("_EmisColor", color);
+                source.SetTexture("_MainTex", Texture2D.grayTexture);
+                var shader = Shader.Find("Universal Render Pipeline/Particles/Lit");
+                var before = new FallbackRule { material = source, fallback = shader };
+                var rule = FallbackSuggestions.UpgradeStandard(source, before);
+                Assert.IsFalse(before.standardParticles);
+                Assert.IsTrue(rule.standardParticles);
+                StringAssert.Contains("per pixel", StandardParticles.Description(source));
+                copy = MaterialBuilder.Create(source, shader, rule.properties, rule.keywords, standardParticles: true);
+                Assert.AreEqual(3000, copy.renderQueue);
+                Assert.AreEqual(1, copy.GetFloat("_Surface"));
+                Assert.AreEqual(0, copy.GetFloat("_ZWrite"));
+                Assert.AreEqual(0, copy.GetFloat("_Cull"));
+                Assert.AreEqual((int)UnityEngine.Rendering.BlendMode.SrcAlpha, copy.GetFloat("_SrcBlend"));
+                Assert.AreEqual((int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha, copy.GetFloat("_DstBlend"));
+                Assert.IsTrue(copy.IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT"));
+                Assert.AreEqual(emission, copy.IsKeywordEnabled("_EMISSION"));
+                Assert.AreEqual(color, copy.GetColor("_EmissionColor"));
+                Assert.AreSame(Texture2D.grayTexture, copy.GetTexture("_EmissionMap"));
+                Assert.AreSame(Texture2D.grayTexture, copy.GetTexture("_BaseMap"));
+                Assert.AreEqual(sourceName, source.shader.name);
+                Assert.AreEqual(-1, source.rawRenderQueue);
+                Assert.IsFalse(FallbackSuggestions.Suggest(source, Shader.Find("Universal Render Pipeline/Particles/Unlit")).standardParticles);
+            }
+            finally
+            {
+                if (copy) UnityEngine.Object.DestroyImmediate(copy);
+                UnityEngine.Object.DestroyImmediate(source);
+            }
+        }
+
         [TestCase("Particles/Standard Unlit", "Unlit", 0, 0, 0)]
         [TestCase("Particles/Standard Unlit", "Unlit", 1, 0, 0)]
         [TestCase("Particles/Standard Unlit", "Unlit", 2, 1, 0)]

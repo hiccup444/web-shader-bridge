@@ -67,7 +67,15 @@ namespace Fieldwork.WebShaderBridge.Editor
                 rule.properties.Add(new PropertyMap { from = "_GlossyReflections", to = "_EnvironmentReflections" });
                 return rule;
             }
-            if (rule.standardParticles) return rule;
+            if (rule.standardParticles)
+            {
+                if (StandardParticles.IsVertexLit(material))
+                {
+                    rule.properties.Add(new PropertyMap { from = "_EmisColor", to = "_EmissionColor" });
+                    rule.properties.Add(new PropertyMap { from = "_MainTex", to = "_EmissionMap" });
+                }
+                return rule;
+            }
             foreach (string key in new[] { "_ALPHATEST_ON", "_NORMALMAP", "_EMISSION" })
                 if (source.keywordSpace.FindKeyword(key).isValid && target.keywordSpace.FindKeyword(key).isValid)
                     rule.keywords.Add(new KeywordMap { from = key, to = key, operation = KeywordMap.Operation.Copy });
