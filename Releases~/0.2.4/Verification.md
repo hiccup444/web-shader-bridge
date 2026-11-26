@@ -4,6 +4,8 @@ Install the [0.2.4 tarball](com.fieldwork.web-shader-bridge-0.2.4.tgz) from Unit
 
 The tarball has SHA-256 `b75c32a3a1443c7ad8160f2e2c288a566b49ae5d3909fd37d667bb0b238efd64`. All 85 files matched package tree `5d9b5baaf335431c2ae5a95326a5091b84bb7d51`. The [verification archive](Verification.zip) contains the raw compiler tables, individual decisions, Unity test results and player readbacks.
 
+A fresh Unity project installed the published Git tag and imported Color Cards. All 85 tagged files matched the tarball. The Windows checkout used CRLF for 82 text files, and UPM added its fingerprint to the installed manifest. See the [Git installation receipt](Git-install.json).
+
 ## Reported regressions
 
 Unity 6000.0.65f1 with URP 17.0.4 ran the same 13 focused cases on the published 0.2.2 package and this release. Ten cases failed on 0.2.2. The three passing controls covered ordinary prefab and scene rendering and a genuine GLES compiler error. All 13 passed on 0.2.4.

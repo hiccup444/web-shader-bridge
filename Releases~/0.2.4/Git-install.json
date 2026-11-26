@@ -1,0 +1,13 @@
+{
+  "package": "com.fieldwork.web-shader-bridge",
+  "version": "0.2.4",
+  "editor": "6000.0.65f1",
+  "url": "https://github.com/hiccup444/web-shader-bridge.git?path=/Packages/com.fieldwork.web-shader-bridge#v0.2.4",
+  "resolved_commit": "8fe4d1f05b28fb7f5d64de76b4b34620bc7e54d3",
+  "archive_sha256": "b75c32a3a1443c7ad8160f2e2c288a566b49ae5d3909fd37d667bb0b238efd64",
+  "tag_blobs_identical_to_tar": 85,
+  "installed_files_exact": 2,
+  "installed_text_files_with_windows_line_endings": 82,
+  "installed_manifest": "same published fields plus Unity Package Manager _fingerprint",
+  "sample_imported": "Color Cards"
+}
