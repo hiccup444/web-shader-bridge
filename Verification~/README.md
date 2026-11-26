@@ -75,6 +75,7 @@ The profile fixture checks shared Web quality on 6.0. On 6.3 it also builds thro
 For an Editor-only check of the stock URP inspectors, run the targeted material tests. The runner reads the URP and Test Framework versions bundled with that Editor and verifies the installed tarball. It writes a named result for each case to the test project's material-results.json.
 
 On a shared workstation, run the two material fixtures one at a time. Both accept `--workers 1` to reduce Unity job and import workers and `--timeout <seconds>` for a longer run.
+After the mapping tests pass, add `--from-mapping` to the material player command and use the same project directory. Unity can reuse its imported assets.
 
 ```text
 python standard-mapping.py --editor <Unity.exe> --editor-version <exact-version> --package <release.tgz> --project <empty-project>

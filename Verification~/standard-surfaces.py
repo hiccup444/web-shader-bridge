@@ -16,35 +16,41 @@ parser.add_argument("--project", type=Path, required=True)
 parser.add_argument("--workers", type=int, default=4, help="Number of Unity job and import workers.")
 parser.add_argument("--timeout", type=int, default=1800, help="Time limit in seconds for each verification step.")
 parser.add_argument("--suite", choices=("materials", "profile"), required=True)
+parser.add_argument("--from-mapping", action="store_true", help="Continue in a completed standard-mapping.py project.")
 args = parser.parse_args()
 if args.workers < 1:
     parser.error("--workers must be at least one.")
 project = args.project.resolve()
 archive = args.package.resolve()
 editor = args.editor.resolve()
-if project.exists() and any(project.iterdir()):
+if not args.from_mapping and project.exists() and any(project.iterdir()):
     parser.error("Choose an empty directory for this fixture.")
 project.mkdir(parents=True, exist_ok=True)
 digest = sha256(archive.read_bytes()).hexdigest()
 with tarfile.open(archive) as tar:
     manifest = json.load(tar.extractfile("package/package.json"))
 packages = project / "Packages"
-packages.mkdir()
 name = manifest["name"]
-local = name + "-" + digest[:10] + ".tgz"
-shutil.copy2(archive, packages / local)
 modern = tuple(map(int, args.editor_version.split(".")[:2])) >= (6000, 3)
 bundled = editor.parent / "Data/Resources/PackageManager/BuiltInPackages"
 urp = json.loads((bundled / "com.unity.render-pipelines.universal/package.json").read_text())["version"]
-dependencies = {
-    name: "file:" + local,
-    "com.unity.render-pipelines.universal": urp,
-    "com.unity.modules.physics": "1.0.0",
-}
-(packages / "manifest.json").write_text(json.dumps({"dependencies": dependencies}, indent=2))
-settings = project / "ProjectSettings"
-settings.mkdir()
-(settings / "ProjectVersion.txt").write_text("m_EditorVersion: " + args.editor_version + "\n")
+if args.from_mapping:
+    previous = json.loads((project / "material-results.json").read_text())
+    local = name + "-" + digest[:12] + ".tgz"
+    dependencies = json.loads((packages / "manifest.json").read_text())["dependencies"]
+    if (args.suite != "materials" or previous["archive_sha256"] != digest
+            or previous["editor"] != args.editor_version or previous["urp"] != urp
+            or dependencies.get(name) != "file:" + local or sha256((packages / local).read_bytes()).hexdigest() != digest):
+        parser.error("Use the material suite with the same verified mapping project, Editor and tarball.")
+else:
+    local = name + "-" + digest[:10] + ".tgz"
+    packages.mkdir()
+    shutil.copy2(archive, packages / local)
+    dependencies = {name: "file:" + local, "com.unity.render-pipelines.universal": urp, "com.unity.modules.physics": "1.0.0"}
+    (packages / "manifest.json").write_text(json.dumps({"dependencies": dependencies}, indent=2))
+    settings = project / "ProjectSettings"
+    settings.mkdir()
+    (settings / "ProjectVersion.txt").write_text("m_EditorVersion: " + args.editor_version + "\n")
 code = project / "Assets" / "Verification"
 shutil.copytree(fixtures / "StandardLit~", code)
 shutil.copy2(fixtures / "Review~/Editor/ReviewProject.cs", code / "Editor")
