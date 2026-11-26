@@ -292,7 +292,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     EditorGUILayout.LabelField(LegacyDiffuse.Description(material), EditorStyles.wordWrappedLabel);
                     if (!LegacyDiffuse.CanKeepOverrides(material, current))
                     {
-                        EditorGUILayout.LabelField("An earlier mapping uses a property or keyword that Simple Lit cannot carry over.", EditorStyles.wordWrappedLabel);
+                        EditorGUILayout.LabelField("An earlier mapping controls the surface keywords or uses a property that Simple Lit cannot carry over.", EditorStyles.wordWrappedLabel);
                         if (GUILayout.Button("Review custom mapping")) OpenRule(current.material ? null : current.shader, current.material ? material : null);
                         return;
                     }

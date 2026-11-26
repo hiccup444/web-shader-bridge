@@ -182,6 +182,11 @@ namespace Fieldwork.WebShaderBridge.Tests
                 Assert.AreSame(source, upgrade.material);
                 Assert.IsTrue(upgrade.properties.Exists(m => m.from == "_Color" && m.to == "_EmissionColor"));
                 Assert.IsFalse(old.legacyDiffuse);
+                old.keywords.Add(new KeywordMap { to = "_ALPHATEST_ON", operation = KeywordMap.Operation.Disable });
+                Assert.IsFalse(LegacyDiffuse.CanKeepOverrides(source, old));
+                Assert.Throws<ArgumentException>(() => FallbackSuggestions.UpgradeStandard(source, old));
+                Assert.AreEqual(1, old.keywords.Count);
+                old.keywords.Clear();
                 old.properties.Add(new PropertyMap { from = "_Cutoff", to = "_Metallic" });
                 Assert.IsFalse(LegacyDiffuse.CanKeepOverrides(source, old));
                 Assert.Throws<ArgumentException>(() => FallbackSuggestions.UpgradeStandard(source, old));

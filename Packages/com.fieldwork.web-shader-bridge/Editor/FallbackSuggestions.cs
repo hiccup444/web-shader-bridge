@@ -151,7 +151,9 @@ namespace Fieldwork.WebShaderBridge.Editor
                 int from = material.shader.FindPropertyIndex(map.from), to = target.FindPropertyIndex(map.to);
                 if (from < 0 || to < 0 || !MaterialBuilder.Compatible(material.shader, from, target, to)) return false;
             }
-            return previous.keywords.All(map => map != null && target.keywordSpace.FindKeyword(map.to).isValid);
+            return previous.keywords.All(map => map != null && target.keywordSpace.FindKeyword(map.to).isValid &&
+                map.to is not ("_ALPHATEST_ON" or "_SURFACE_TYPE_TRANSPARENT" or "_ALPHAPREMULTIPLY_ON" or "_ALPHAMODULATE_ON" or
+                    "_SPECULAR_COLOR" or "_SPECGLOSSMAP" or "_GLOSSINESS_FROM_BASE_ALPHA"));
         }
 
         internal static string Description(Material material) => material.shader.name == Cutout ?
