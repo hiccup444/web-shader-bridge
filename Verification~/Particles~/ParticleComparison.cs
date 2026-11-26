@@ -13,12 +13,21 @@ namespace Fieldwork.WebShaderBridge.Verification
         public Transform background;
         public Material[] source, reference;
         public string[] labels;
-        public bool captureNative, builtIn;
+        public bool captureNative, builtIn, compareVertexLit;
 
         IEnumerator Start()
         {
             if (Application.platform == RuntimePlatform.WindowsPlayer)
             {
+                if (compareVertexLit)
+                {
+                    bool kept = source.Length == 6 && source[0].shader.name == "Legacy Shaders/Particles/VertexLit Blended" &&
+                        source[0].renderQueue == 3000 && source[2].shader.name == "Mobile/Particles/VertexLit Blended" &&
+                        source[2].rawRenderQueue == 3109 && source[0].GetColor("_EmisColor").r > .8f && source[2].GetColor("_EmisColor").b > .8f;
+                    Debug.Log("VERTEXLIT_ORIGINALS " + (kept ? "PASS " : "FAIL ") + SystemInfo.graphicsDeviceType);
+                    Application.Quit(kept ? 0 : 1);
+                    yield break;
+                }
                 string[] modes = { "Opaque", "Cutout", "Fade", "Premultiplied", "Additive", "Subtractive", "Multiply" };
                 bool original = source.Length == 22 && labels.Length == source.Length;
                 for (int i = 0; i < source.Length; i++)
@@ -55,6 +64,7 @@ namespace Fieldwork.WebShaderBridge.Verification
             renderer.enabled = true;
             if (captureNative)
             {
+                var captured = compareVertexLit ? new List<Color32[]>() : null;
                 SaveFrame(0, empty);
                 for (int i = 0; i < labels.Length; i++)
                 {
@@ -62,11 +72,24 @@ namespace Fieldwork.WebShaderBridge.Verification
                     renderer.sharedMaterial = material;
                     for (int frame = 0; frame < 4; frame++) yield return new WaitForEndOfFrame();
                     var pixels = Read(target);
+                    captured?.Add(pixels);
                     SaveFrame(i + 1, pixels);
                     int visible = pixels.Where((pixel, n) => Difference(pixel, empty[n]) > 8).Count();
                     Debug.Log("PARTICLE_NATIVE_FRAME " + (i + 1) + " " + labels[i] + " visible=" + visible + " shader=" + material.shader.name);
                 }
-                Debug.Log("PARTICLE_CAPTURE PASS " + SystemInfo.graphicsDeviceType);
+                if (compareVertexLit)
+                {
+                    int Count(Color32[] a, Color32[] b, int threshold) => a.Where((p, i) => Difference(p, b[i]) > threshold).Count();
+                    int legacy = Count(captured[0], captured[1], 4), mobile = Count(captured[2], captured[3], 4);
+                    int visible = Mathf.Min(Count(captured[1], empty, 8), Count(captured[3], empty, 8));
+                    int opaque = Count(captured[1], captured[4], 4), emission = Count(captured[1], captured[5], 4);
+                    bool passed = legacy <= 16 && mobile <= 16 && visible > 100 && opaque > 100 && emission > 100 &&
+                        source.All(m => m.shader.name == "Universal Render Pipeline/Particles/Lit") &&
+                        UnityEngine.Rendering.RenderPipelineManager.currentPipeline?.GetType().FullName == "UnityEngine.Rendering.Universal.UniversalRenderPipeline";
+                    Debug.Log("VERTEXLIT_PAIRS " + (passed ? "PASS " : "FAIL ") + SystemInfo.graphicsDeviceType +
+                        " legacy=" + legacy + " mobile=" + mobile + " visible=" + visible + " opaque=" + opaque + " emission=" + emission);
+                }
+                else Debug.Log("PARTICLE_CAPTURE PASS " + SystemInfo.graphicsDeviceType);
                 yield break;
             }
             var frames = new Dictionary<string, Color32[]>();
