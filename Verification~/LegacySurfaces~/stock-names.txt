@@ -1,0 +1,16 @@
+Unlit/Color
+Unlit/Texture
+Unlit/Transparent
+Unlit/Transparent Cutout
+Legacy Shaders/Diffuse
+Legacy Shaders/Bumped Diffuse
+Legacy Shaders/Bumped Specular
+Legacy Shaders/Transparent/Diffuse
+Legacy Shaders/Transparent/Specular
+Legacy Shaders/Transparent/Cutout/Diffuse
+Legacy Shaders/Transparent/Cutout/Soft Edge Unlit
+Mobile/Diffuse
+Mobile/Bumped Diffuse
+Mobile/Unlit (Supports Lightmap)
+Mobile/VertexLit
+Universal Render Pipeline/Unlit
