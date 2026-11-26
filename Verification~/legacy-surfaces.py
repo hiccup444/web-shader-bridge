@@ -87,7 +87,7 @@ if set(native_rows) != set(names) or len(native_rows) != 16:
 shutil.copy2(package, packages)
 deps[name] = "file:" + package.name
 write(packages / "manifest.json", {"dependencies": deps})
-for filename in ("StockSurfaceAudit.cs", "LegacyOpacity.cs"):
+for filename in ("StockSurfaceAudit.cs", "LegacyOpacity.cs", "LegacyRuleWindow.cs"):
     shutil.copy2(src / filename, editor)
 write(editor / "StockAudit.asmdef", {"name": "Fieldwork.WebShaderBridge.Verification", "includePlatforms": ["Editor"],
       "references": ["StockSurfaceRuntime", "Fieldwork.WebShaderBridge.Editor", "Fieldwork.WebShaderBridge"]})
@@ -127,4 +127,9 @@ lock = json.loads(read(packages / "packages-lock.json"))["dependencies"]
 if lock[name]["source"] != "local-tarball" or lock[name]["version"] != "file:" + package.name or digest(packages / package.name) != digest(package):
     raise ValueError("Unexpected installed package.")
 report["windows"] = "LEGACY_SURFACE_ORIGINALS PASS Direct3D11"
+window = unity("Fieldwork.WebShaderBridge.Verification.LegacyRuleWindow.Check")
+marker = "LEGACY_RULE_WINDOW PASS offered=2 upgraded=1 manual=1 previewPreserved=True"
+if marker not in read(window).splitlines():
+    raise ValueError("Missing project-window upgrade and manual-review checks.")
+report["window"] = marker
 write(project / "legacy-surface-results.json", report)
