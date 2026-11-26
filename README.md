@@ -43,6 +43,8 @@ For Built-in **Particles/Standard Unlit** and **Particles/Standard Surface**, re
 
 **Advanced options** contains Scan, Preview, Apply, dynamic roots and reusable rules. **Compiler details** contains the full report. Commit `ProjectSettings/WebShaderBridge.asset` and the generated assets under `Assets/WebShaderBridge` after accepting project changes. The last project report is in `Library/WebShaderBridge/audit.txt`.
 
+If a stock Legacy Diffuse material loses its fade or cutout, or an older VertexLit particle turns opaque, a development branch adds Web replacements for those four shaders. Its report includes the candidate install and what was tested. [Legacy material development checks](https://github.com/hiccup444/web-shader-bridge/blob/legacy-surface-review/Verification~/Results~/LegacySurfaces/README.md).
+
 ## Fallback rules
 
 Set **Shader** and **Fallback** for a project-wide mapping. For a single asset, set **Material** and **Fallback**. A material rule takes priority. The default uses the original when it compiles. Enable **Always Use On Web** when a browser test shows that a compiling shader needs a visual fallback. Duplicate rules for the same selector require a decision.
