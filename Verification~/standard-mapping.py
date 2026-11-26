@@ -46,6 +46,7 @@ else:
     (settings / "ProjectVersion.txt").write_text("m_EditorVersion: " + args.editor_version + "\n")
 
 methods = {
+    "QueueComesFromTheWebSubshader": 1,
     "StandardReplacementUsesTheUrpSurfaceState": 4,
     "StandardGlossMapsAndCustomQueueSurviveReplacement": 2,
     "UpgradeReplacesOldSurfaceMappingsAndKeepsAuthoredOverrides": 1,

@@ -106,6 +106,13 @@ namespace Fieldwork.WebShaderBridge.Tests
             Assert.AreEqual(2990, queue);
             Assert.IsNull(compiler.CheckQueue(shader, Array.Empty<string>(), out int cachedQueue));
             Assert.AreEqual(queue, cachedQueue);
+            string otherPath = directory + "/Other.shader";
+            File.WriteAllText(otherPath, source.Replace("Transparent-10", "Geometry+12"));
+            AssetDatabase.ImportAsset(otherPath, ImportAssetOptions.ForceSynchronousImport);
+            var other = AssetDatabase.LoadAssetAtPath<Shader>(otherPath);
+            Assert.AreEqual(shader.name, other.name);
+            Assert.IsNull(compiler.CheckQueue(other, Array.Empty<string>(), out int otherQueue));
+            Assert.AreEqual(2012, otherQueue);
             Assert.AreEqual(2500, GraphResources.QueueIndex("Geometry+500"));
             Assert.AreEqual(2501, GraphResources.QueueIndex("Geometry+501"));
             Assert.AreEqual(2000, GraphResources.QueueIndex(null));

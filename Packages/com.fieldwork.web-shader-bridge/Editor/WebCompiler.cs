@@ -5,14 +5,15 @@ using UnityEditor;
 using UnityEditor.Rendering;
 using UnityEngine;
 using UnityEngine.Rendering;
+using DrawKey = System.ValueTuple<UnityEngine.Shader, int?, int, bool, bool, string>;
 
 namespace Fieldwork.WebShaderBridge.Editor
 {
     internal sealed class WebCompiler : IDisposable
     {
         readonly Dictionary<Shader, string> graphImports = new Dictionary<Shader, string>();
-        readonly Dictionary<string, (string error, int queue)> cache = new Dictionary<string, (string, int)>();
-        readonly Dictionary<string, HashSet<(string name, string kind)>> samplers = new Dictionary<string, HashSet<(string, string)>>();
+        readonly Dictionary<DrawKey, (string error, int queue)> cache = new();
+        readonly Dictionary<DrawKey, HashSet<(string name, string kind)>> samplers = new();
         readonly Dictionary<(Shader, int, int), PassInput> passInputs = new Dictionary<(Shader, int, int), PassInput>();
         readonly Dictionary<Shader, List<(int start, string text)>> subSources = new Dictionary<Shader, List<(int, string)>>();
         readonly Dictionary<Shader, string> sharedSources = new Dictionary<Shader, string>();
@@ -22,8 +23,8 @@ namespace Fieldwork.WebShaderBridge.Editor
         readonly Dictionary<Shader, string> fallbacks = new Dictionary<Shader, string>();
         readonly Dictionary<string, string> includeSources = new Dictionary<string, string>(StringComparer.Ordinal);
         readonly Dictionary<string, (string text, string[] keywords)[]> linkedSources = new Dictionary<string, (string, string[])[]>(StringComparer.Ordinal);
-        readonly HashSet<string> checkingFallbacks = new HashSet<string>();
-        readonly Dictionary<string, string[]> usedFallbacks = new Dictionary<string, string[]>();
+        readonly HashSet<DrawKey> checkingFallbacks = new();
+        readonly Dictionary<DrawKey, string[]> usedFallbacks = new();
         internal readonly HashSet<Shader> vertexLimit = new HashSet<Shader>();
         internal readonly Dictionary<Shader, HashSet<string>> textureLimits = new Dictionary<Shader, HashSet<string>>();
         readonly Dictionary<(Shader, int), (string[] text, (string path, int ordinal)[] linked)> authoredPrograms =
@@ -75,7 +76,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (!graphImports.TryGetValue(shader, out var importError))
                 graphImports[shader] = importError = GraphResources.ImportError(shader);
             if (importError != null) return importError;
-            string key = shader.GetInstanceID() + ":" + passIndex + ":" + cameraRenderer + ":" + featureDraw + ":" + projector + ":" + string.Join(" ", keywords.OrderBy(k => k));
+            var key = (shader, passIndex, cameraRenderer, featureDraw, projector, string.Join(" ", keywords.OrderBy(k => k)));
             if (!cache.TryGetValue(key, out var saved))
             {
                 var resources = new HashSet<(string, string)>();
