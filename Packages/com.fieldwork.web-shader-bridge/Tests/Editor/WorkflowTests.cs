@@ -127,6 +127,114 @@ namespace Fieldwork.WebShaderBridge.Tests
         }
 
 #if FIELDWORK_TEST_URP
+        [TestCase("Legacy Shaders/Transparent/Diffuse", 3000, false)]
+        [TestCase("Legacy Shaders/Transparent/Cutout/Diffuse", 2450, true)]
+        public void LegacyDiffuseUsesTheSourceOpacityAndTextureTransform(string sourceName, int queue, bool cutout)
+        {
+            var source = new Material(Shader.Find(sourceName));
+            Material copy = null;
+            try
+            {
+                source.SetColor("_Color", new Color(.3f, .7f, .5f, .64f));
+                source.SetTexture("_MainTex", Texture2D.grayTexture);
+                source.SetTextureScale("_MainTex", new Vector2(2, .75f));
+                source.SetTextureOffset("_MainTex", new Vector2(.1f, .2f));
+                if (cutout) source.SetFloat("_Cutoff", .62f);
+                var target = FallbackSuggestions.Targets(source)[0];
+                Assert.AreEqual("Universal Render Pipeline/Simple Lit", target.name);
+                var rule = FallbackSuggestions.Suggest(source, target);
+                Assert.IsTrue(rule.legacyDiffuse);
+                copy = MaterialBuilder.Create(source, target, rule.properties, rule.keywords, legacyDiffuse: true);
+                Assert.AreEqual(queue, copy.renderQueue);
+                Assert.AreEqual(cutout ? 1 : 0, copy.GetFloat("_ZWrite"));
+                Assert.AreEqual(cutout, copy.IsKeywordEnabled("_ALPHATEST_ON"));
+                Assert.AreEqual(!cutout, copy.IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT"));
+                Assert.IsFalse(copy.IsKeywordEnabled("_SPECULAR_COLOR"));
+                Assert.IsFalse(copy.IsKeywordEnabled("_ALPHAPREMULTIPLY_ON"));
+                Assert.AreEqual(source.GetColor("_Color"), copy.GetColor("_BaseColor"));
+                Assert.AreSame(Texture2D.grayTexture, copy.GetTexture("_BaseMap"));
+                Assert.AreEqual(source.GetTextureScale("_MainTex"), copy.GetTextureScale("_BaseMap"));
+                Assert.AreEqual(source.GetTextureOffset("_MainTex"), copy.GetTextureOffset("_BaseMap"));
+                if (cutout) Assert.AreEqual(.62f, copy.GetFloat("_Cutoff"));
+                Assert.IsFalse(FallbackSuggestions.Suggest(source, Shader.Find("Universal Render Pipeline/Lit")).legacyDiffuse);
+                Assert.AreEqual(-1, source.rawRenderQueue);
+            }
+            finally
+            {
+                if (copy) UnityEngine.Object.DestroyImmediate(copy);
+                UnityEngine.Object.DestroyImmediate(source);
+            }
+        }
+
+        [Test]
+        public void LegacyDiffuseUpgradeKeepsCompatibleOverridesAndLeavesTheEarlierRuleAlone()
+        {
+            var source = new Material(Shader.Find("Legacy Shaders/Transparent/Cutout/Diffuse"));
+            try
+            {
+                var old = new FallbackRule { shader = source.shader, fallback = Shader.Find("Universal Render Pipeline/Lit"), alwaysUseOnWeb = true };
+                old.properties.Add(new PropertyMap { from = "_Color", to = "_EmissionColor" });
+                var rules = new System.Collections.Generic.List<FallbackRule> { old };
+                Assert.AreSame(old, FallbackSuggestions.EarlierMapping(source, rules));
+                Assert.AreSame(LegacyDiffuse.TargetShader(), FallbackSuggestions.Targets(source, true)[0]);
+                var upgrade = FallbackSuggestions.UpgradeStandard(source, old);
+                Assert.IsTrue(upgrade.legacyDiffuse && upgrade.alwaysUseOnWeb);
+                Assert.AreSame(source, upgrade.material);
+                Assert.IsTrue(upgrade.properties.Exists(m => m.from == "_Color" && m.to == "_EmissionColor"));
+                Assert.IsFalse(old.legacyDiffuse);
+                old.keywords.Add(new KeywordMap { to = "_ALPHATEST_ON", operation = KeywordMap.Operation.Disable });
+                Assert.IsFalse(LegacyDiffuse.CanKeepOverrides(source, old));
+                Assert.Throws<ArgumentException>(() => FallbackSuggestions.UpgradeStandard(source, old));
+                Assert.AreEqual(1, old.keywords.Count);
+                old.keywords.Clear();
+                old.properties.Add(new PropertyMap { from = "_Cutoff", to = "_Metallic" });
+                Assert.IsFalse(LegacyDiffuse.CanKeepOverrides(source, old));
+                Assert.Throws<ArgumentException>(() => FallbackSuggestions.UpgradeStandard(source, old));
+                Assert.AreEqual(2, old.properties.Count);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(source); }
+        }
+
+        [TestCase("Legacy Shaders/Particles/VertexLit Blended", true)]
+        [TestCase("Mobile/Particles/VertexLit Blended", false)]
+        public void VertexLitParticleReplacementKeepsTransparencyAndTexturedEmission(string sourceName, bool emission)
+        {
+            var source = new Material(Shader.Find(sourceName));
+            Material copy = null;
+            try
+            {
+                Color color = emission ? new Color(.2f, .4f, .1f, 0) : Color.black;
+                source.SetColor("_EmisColor", color);
+                source.SetTexture("_MainTex", Texture2D.grayTexture);
+                var shader = Shader.Find("Universal Render Pipeline/Particles/Lit");
+                var before = new FallbackRule { material = source, fallback = shader };
+                var rule = FallbackSuggestions.UpgradeStandard(source, before);
+                Assert.IsFalse(before.standardParticles);
+                Assert.IsTrue(rule.standardParticles);
+                StringAssert.Contains("per pixel", StandardParticles.Description(source));
+                copy = MaterialBuilder.Create(source, shader, rule.properties, rule.keywords, standardParticles: true);
+                Assert.AreEqual(3000, copy.renderQueue);
+                Assert.AreEqual(1, copy.GetFloat("_Surface"));
+                Assert.AreEqual(0, copy.GetFloat("_ZWrite"));
+                Assert.AreEqual(0, copy.GetFloat("_Cull"));
+                Assert.AreEqual((int)UnityEngine.Rendering.BlendMode.SrcAlpha, copy.GetFloat("_SrcBlend"));
+                Assert.AreEqual((int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha, copy.GetFloat("_DstBlend"));
+                Assert.IsTrue(copy.IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT"));
+                Assert.AreEqual(emission, copy.IsKeywordEnabled("_EMISSION"));
+                Assert.AreEqual(color, copy.GetColor("_EmissionColor"));
+                Assert.AreSame(Texture2D.grayTexture, copy.GetTexture("_EmissionMap"));
+                Assert.AreSame(Texture2D.grayTexture, copy.GetTexture("_BaseMap"));
+                Assert.AreEqual(sourceName, source.shader.name);
+                Assert.AreEqual(-1, source.rawRenderQueue);
+                Assert.IsFalse(FallbackSuggestions.Suggest(source, Shader.Find("Universal Render Pipeline/Particles/Unlit")).standardParticles);
+            }
+            finally
+            {
+                if (copy) UnityEngine.Object.DestroyImmediate(copy);
+                UnityEngine.Object.DestroyImmediate(source);
+            }
+        }
+
         [TestCase("Particles/Standard Unlit", "Unlit", 0, 0, 0)]
         [TestCase("Particles/Standard Unlit", "Unlit", 1, 0, 0)]
         [TestCase("Particles/Standard Unlit", "Unlit", 2, 1, 0)]

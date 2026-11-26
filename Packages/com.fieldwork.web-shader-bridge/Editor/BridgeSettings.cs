@@ -39,6 +39,8 @@ namespace Fieldwork.WebShaderBridge.Editor
         public Shader fallback;
         [Tooltip("Use this fallback even when the original compiles, for example after a visual test in a browser.")]
         public bool alwaysUseOnWeb;
+        [Tooltip("Keep the Legacy Diffuse fade or alpha cutoff on the Web copy.")]
+        public bool legacyDiffuse;
         [Tooltip("Translate Standard rendering mode, smoothness and workflow for URP/Lit.")]
         public bool standardLit;
         public bool standardParticles;

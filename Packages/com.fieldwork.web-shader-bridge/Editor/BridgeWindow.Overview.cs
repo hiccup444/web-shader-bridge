@@ -233,7 +233,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 }
                 return;
             }
-            if (FallbackSuggestions.BuiltInMaterial(material))
+            if (FallbackSuggestions.BuiltInMaterial(material) && !StandardParticles.IsVertexLit(material))
             {
                 EditorGUILayout.LabelField("This material uses a Built-in shader. Unity's converter can upgrade the source material for every platform.", EditorStyles.wordWrappedMiniLabel);
                 if (GUILayout.Button("Open Unity's Render Pipeline Converter"))
@@ -242,7 +242,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (choices.Length == 0) return;
             destination = EditorGUILayout.Popup("Web replacement", destination, choices.Select(s => s.name.Replace("Universal Render Pipeline/", "")).ToArray());
             var rule = FallbackSuggestions.Suggest(material, choices[destination]);
-            if (StandardParticles.IsSource(material) && (!StandardParticles.ValidMode(material) || material.GetFloat("_Mode") == 5 && !rule.standardParticles))
+            if (StandardParticles.IsSource(material) && (!StandardParticles.ValidMode(material) || StandardParticles.Mode(material) == 5 && !rule.standardParticles))
             {
                 string reason = StandardParticles.ValidMode(material) ? "Choose the matching URP particle shader to keep subtractive blending, or assign a custom replacement." :
                     StandardParticles.Description(material);
@@ -250,7 +250,8 @@ namespace Fieldwork.WebShaderBridge.Editor
                 if (GUILayout.Button("Choose a custom Web replacement")) OpenRule(null, material);
                 return;
             }
-            if (rule.standardParticles) EditorGUILayout.LabelField(StandardParticles.Description(material), EditorStyles.wordWrappedLabel);
+            if (rule.legacyDiffuse) EditorGUILayout.LabelField(LegacyDiffuse.Description(material), EditorStyles.wordWrappedLabel);
+            else if (rule.standardParticles) EditorGUILayout.LabelField(StandardParticles.Description(material), EditorStyles.wordWrappedLabel);
             else if (rule.standardLit) EditorGUILayout.LabelField(StandardLit.Description(material), EditorStyles.wordWrappedLabel);
             else if (StandardLit.Supports(material, choices[destination]))
                 EditorGUILayout.HelpBox("This material has a custom Standard mode. Choose a rendering mode in its Inspector to translate the surface settings.", MessageType.Warning);
@@ -273,7 +274,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         void DrawStandardUpgrades()
         {
             if (earlierStandard.Length == 0) return;
-            showEarlierStandard = EditorGUILayout.Foldout(showEarlierStandard, "Upgrade earlier Standard replacements (" + earlierStandard.Length + ")", true);
+            showEarlierStandard = EditorGUILayout.Foldout(showEarlierStandard, "Upgrade earlier material replacements (" + earlierStandard.Length + ")", true);
             if (!showEarlierStandard) return;
             foreach (var material in earlierStandard) DrawEarlierMapping(material);
         }
@@ -286,9 +287,24 @@ namespace Fieldwork.WebShaderBridge.Editor
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
                 EditorGUILayout.LabelField(material.name, EditorStyles.boldLabel);
+                if (LegacyDiffuse.CanUpgrade(material, current.fallback))
+                {
+                    EditorGUILayout.LabelField(LegacyDiffuse.Description(material), EditorStyles.wordWrappedLabel);
+                    if (!LegacyDiffuse.CanKeepOverrides(material, current))
+                    {
+                        EditorGUILayout.LabelField("An earlier mapping controls the surface keywords or uses a property that Simple Lit cannot carry over.", EditorStyles.wordWrappedLabel);
+                        if (GUILayout.Button("Review custom mapping")) OpenRule(current.material ? null : current.shader, current.material ? material : null);
+                        return;
+                    }
+                    EditorGUILayout.LabelField("Switch the Web copy to Simple Lit and recalculate opacity, depth writes and blending.", EditorStyles.wordWrappedMiniLabel);
+                    if (!GUILayout.Button("Use Simple Lit surface settings on Web")) return;
+                    UseReplacement(material, FallbackSuggestions.UpgradeStandard(material, current));
+                    GUIUtility.ExitGUI();
+                    return;
+                }
                 EditorGUILayout.LabelField("This Web replacement uses the earlier property mapping. " +
                     (particle ? StandardParticles.Description(material) : StandardLit.Description(material)), EditorStyles.wordWrappedLabel);
-                EditorGUILayout.LabelField(particle ? "Use the source particle blend, flipbook and fade settings." :
+                EditorGUILayout.LabelField(particle ? "Use the source particle settings for this Web replacement." :
                     "Use the Standard material's surface mode, workflow and smoothness in place of any earlier mappings for those settings.", EditorStyles.wordWrappedMiniLabel);
                 if (!GUILayout.Button(particle ? "Use particle settings on Web" : "Use Standard surface settings on Web")) return;
                 UseReplacement(material, FallbackSuggestions.UpgradeStandard(material, current));

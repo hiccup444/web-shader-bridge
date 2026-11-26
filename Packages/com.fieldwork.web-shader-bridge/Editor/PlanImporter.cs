@@ -55,7 +55,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     }
                     target = candidate;
                 }
-                var replacement = compiler.BuildMaterial(source, target, entry.properties, entry.keywords, entry.convert, entry.standardLit, entry.standardParticles);
+                var replacement = compiler.BuildMaterial(source, target, entry.properties, entry.keywords, entry.convert, entry.standardLit, entry.standardParticles, entry.legacyDiffuse);
                 ctx.AddObjectToAsset("material-" + key, replacement);
                 originals.Add(source);
                 replacements.Add(replacement);

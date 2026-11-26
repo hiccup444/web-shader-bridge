@@ -10,7 +10,7 @@ namespace Fieldwork.WebShaderBridge.Editor
     internal static class MaterialBuilder
     {
         public static Material Create(Material source, Shader target, List<PropertyMap> properties, List<KeywordMap> keywords = null,
-            bool sameLayout = false, bool standardLit = false, bool standardParticles = false)
+            bool sameLayout = false, bool standardLit = false, bool standardParticles = false, bool legacyDiffuse = false)
         {
             var result = new Material(target) { name = source.name + " (Web)" };
             try
@@ -31,6 +31,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 result.globalIlluminationFlags = source.globalIlluminationFlags;
                 result.renderQueue = source.rawRenderQueue;
                 result.shaderKeywords = source.shaderKeywords.Where(k => target.keywordSpace.FindKeyword(k).isValid).ToArray();
+                if (legacyDiffuse) LegacyDiffuse.SetInputs(source, result);
                 if (standardLit) StandardLit.SetInputs(source, result);
                 if (standardParticles) StandardParticles.SetInputs(source, result);
                 var destinations = new HashSet<string>();
@@ -50,9 +51,10 @@ namespace Fieldwork.WebShaderBridge.Editor
                         throw new ArgumentException("Texture dimensions differ: " + map.from + " -> " + map.to);
                     CopyValue(source, result, map.from, map.to, kind);
                 }
+                if (legacyDiffuse) LegacyDiffuse.Validate(source, result);
                 if (standardLit) StandardLit.Validate(source, result);
                 if (standardParticles) StandardParticles.Validate(source, result);
-                CopyRenderState(source, result, standardLit || standardParticles);
+                CopyRenderState(source, result, standardLit || standardParticles || legacyDiffuse);
                 if (keywords != null) ApplyKeywords(source, result, keywords);
                 return result;
             }
