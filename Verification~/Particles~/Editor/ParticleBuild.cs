@@ -356,9 +356,11 @@ namespace Fieldwork.WebShaderBridge.Verification
         public static void CameraTextures()
         {
             const string coverage = "Assets/ParticleCameraCoverage.unity";
-            var original = GraphicsSettings.defaultRenderPipeline;
-            var pipeline = Object.Instantiate((UniversalRenderPipelineAsset)original);
-            AssetDatabase.CreateAsset(pipeline, "Assets/Particle coverage pipeline.asset");
+            string original = AssetDatabase.GetAssetPath(GraphicsSettings.defaultRenderPipeline);
+            var source = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(Folder + "/Pipeline.asset");
+            var pipeline = Object.Instantiate(source);
+            string pipelinePath = AssetDatabase.GenerateUniqueAssetPath("Assets/Particle coverage pipeline.asset");
+            AssetDatabase.CreateAsset(pipeline, pipelinePath);
             var rows = new List<string> { "case\ttexture\texpected\tblocking\tsetting" };
             try
             {
@@ -392,7 +394,19 @@ namespace Fieldwork.WebShaderBridge.Verification
                 if (rows.Skip(1).Select(r => r.Split('\t')).Any(s => s[2] != s[3] || s[2] == "True" && s[4].Length == 0))
                     throw new Exception("Unexpected particle camera dependencies. See particle-camera.tsv.");
             }
-            finally { GraphicsSettings.defaultRenderPipeline = original; }
+            finally
+            {
+                GraphicsSettings.defaultRenderPipeline = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(original);
+                AssetDatabase.SaveAssets();
+                AssetDatabase.DeleteAsset(pipelinePath);
+            }
+        }
+
+        public static void Windows()
+        {
+            Directory.CreateDirectory("Players/Desktop");
+            var build = BuildPipeline.BuildPlayer(new[] { ScenePath }, "Players/Desktop/Particles.exe", BuildTarget.StandaloneWindows64, BuildOptions.None);
+            if (build.summary.result != BuildResult.Succeeded || build.summary.totalErrors != 0) throw new Exception("Particle Windows build failed.");
         }
 
         public static void Web()

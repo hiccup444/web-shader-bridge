@@ -17,6 +17,24 @@ namespace Fieldwork.WebShaderBridge.Verification
 
         IEnumerator Start()
         {
+            if (Application.platform == RuntimePlatform.WindowsPlayer)
+            {
+                string[] modes = { "Opaque", "Cutout", "Fade", "Premultiplied", "Additive", "Subtractive", "Multiply" };
+                bool original = source.Length == 22 && labels.Length == source.Length;
+                for (int i = 0; i < source.Length; i++)
+                {
+                    string[] words = labels[i].Split(' ');
+                    string expected = words[0] == "Lit" ? "Particles/Standard Surface" : "Particles/Standard Unlit";
+                    int mode = Array.IndexOf(modes, words[1]);
+                    var material = source[i];
+                    bool ok = material && material.shader && material.shader.name == expected && mode >= 0 && material.GetFloat("_Mode") == mode;
+                    Debug.Log("PARTICLE_ORIGINAL " + labels[i] + " shader=" + (material && material.shader ? material.shader.name : "missing") + " pass=" + ok);
+                    original &= ok;
+                }
+                Debug.Log("PARTICLE_ORIGINALS " + (original ? "PASS " : "FAIL ") + SystemInfo.graphicsDeviceType);
+                Application.Quit(original ? 0 : 1);
+                yield break;
+            }
             var target = new RenderTexture(112, 112, 24, RenderTextureFormat.ARGB32);
             view.targetTexture = target;
             var renderer = particles.GetComponent<ParticleSystemRenderer>();

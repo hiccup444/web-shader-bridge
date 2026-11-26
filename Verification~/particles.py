@@ -1,4 +1,5 @@
 import argparse
+from particle_results import CASES, check_results, check_states
 import csv
 from hashlib import sha256
 import json
@@ -44,9 +45,9 @@ write(scripts / "Editor/Verification.asmdef", {"name": "Fieldwork.WebShaderBridg
       "references": refs + ["ParticleQA", "Fieldwork.WebShaderBridge", "Fieldwork.WebShaderBridge.Editor"]})
 def run(*command):
     subprocess.run(command, cwd=project, check=True, timeout=1800, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-def unity(method):
+def unity(method, target="WebGL"):
     print(method, flush=True)
-    run(args.editor.resolve(), "-batchmode", "-quit", "-buildTarget", "WebGL", "-projectPath", project, "-job-worker-count", "3",
+    run(args.editor.resolve(), "-batchmode", "-quit", "-buildTarget", target, "-projectPath", project, "-job-worker-count", "3",
         "-logFile", project / (method + ".log"), "-executeMethod", "Fieldwork.WebShaderBridge.Verification.ParticleBuild." + method)
 def source_hashes():
     folder = project / "Assets/ParticlePairs"
@@ -56,16 +57,7 @@ def browser(script, marker, outcome):
     run("node", fixtures / "Browser~" / script, project, marker, outcome)
     path = project / ("browser.log" if script == "smoke.mjs" else "firefox.log")
     lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
-    cases = [line for line in lines if line.startswith("PARTICLE_CASE ")]
-    controls = [line for line in lines if line.startswith("PARTICLE_CONTROL ")]
-    if len(cases) != 22 or len({s.split(" different=")[0] for s in cases}) != 22:
-        raise RuntimeError("Incomplete particle comparisons in " + str(path))
-    if len(controls) != 16 or any("pass=True" not in s for s in controls):
-        raise RuntimeError("A native reference control failed: " + str(controls))
-    if outcome == "PASS" and any("pass=True" not in s for s in cases):
-        raise RuntimeError("A replacement differs from its reference.")
-    if outcome == "FAIL" and not any(s.startswith("PARTICLE_CASE Unlit Fade different=") and "pass=False" in s for s in cases):
-        raise RuntimeError("The published Fade failure was not reproduced.")
+    cases, controls = check_results(lines, outcome)
     return {"cases": cases, "controls": controls, "log_sha256": sha256(path.read_bytes()).hexdigest()}
 
 unity("Prepare")
@@ -81,9 +73,7 @@ if changed - {"Assets/ParticlePairs/Pipeline.asset"} or authored != authored_pip
     raise RuntimeError("The build changed a source asset: " + str(changed))
 with (project / "particle-states.tsv").open(encoding="utf-8-sig") as table:
     states = list(csv.DictReader(table, delimiter="\t"))
-different = [s for s in states if s["expected"] != s["converted"]]
-if not states or len({s["case"] for s in states}) != 22:
-    raise RuntimeError("Missing particle material states.")
+different = check_states(states)
 if args.expect_regression:
     if not any(s["case"] == "Unlit Fade" and s["property"] == "_Surface" and s["converted"] == "0" for s in different):
         raise RuntimeError("The earlier opaque Fade state was not reproduced.")
@@ -105,6 +95,15 @@ if not args.expect_regression:
     evidence["camera_checks"] = (project / "particle-camera.tsv").read_text().splitlines()[1:]
     if len(evidence["camera_checks"]) != 7:
         raise RuntimeError("Missing particle camera dependency results.")
+    unity("Windows", "Win64")
+    run(project / "Players/Desktop/Particles.exe", "-batchmode", "-force-d3d11", "-logFile", project / "desktop.log")
+    lines = (project / "desktop.log").read_text(errors="replace").splitlines()
+    originals = [s for s in lines if s.startswith("PARTICLE_ORIGINAL ")]
+    if len(originals) != len(CASES) or {s[18:].split(" shader=")[0] for s in originals} != CASES or any(not s.endswith("pass=True") for s in originals):
+        raise RuntimeError("The Windows player did not confirm every particle source.")
+    if "PARTICLE_ORIGINALS PASS Direct3D11" not in lines:
+        raise RuntimeError("Missing Windows particle originals result.")
+    evidence["windows_originals"] = originals
 lock = json.loads((packages / "packages-lock.json").read_text())["dependencies"]
 if lock[name]["source"] != "local-tarball" or lock[name]["version"] != "file:" + archive.name or lock["com.unity.render-pipelines.universal"]["version"] != urp:
     raise RuntimeError("Unexpected player package dependencies.")
