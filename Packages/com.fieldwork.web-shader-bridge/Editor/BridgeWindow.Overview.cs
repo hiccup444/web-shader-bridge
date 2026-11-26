@@ -233,7 +233,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 }
                 return;
             }
-            if (FallbackSuggestions.BuiltInMaterial(material))
+            if (FallbackSuggestions.BuiltInMaterial(material) && !StandardParticles.IsVertexLit(material))
             {
                 EditorGUILayout.LabelField("This material uses a Built-in shader. Unity's converter can upgrade the source material for every platform.", EditorStyles.wordWrappedMiniLabel);
                 if (GUILayout.Button("Open Unity's Render Pipeline Converter"))
