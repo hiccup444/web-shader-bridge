@@ -14,6 +14,12 @@ To upgrade a project that used the old repository-root URL, replace the URL for 
 
 For a local install, choose **Install package from tarball** and select the [preview tarball](Releases~/0.3.0-preview.4/com.fieldwork.web-shader-bridge-0.3.0-preview.4.tgz). The [0.2.4 release](https://github.com/hiccup444/web-shader-bridge/tree/v0.2.4) remains available.
 
+## Try one material
+
+In the Project window, right-click a material and choose **Web Shader Bridge > Preview for WebGL 2**. If it already works, keep using it. If the preview suggests a replacement, open it to check transparency, lighting and the properties it will copy. Choose **Use ... on Web** to accept it.
+
+The same menu works on shaders and Shader Graphs. **Draw as** lets you preview a mesh, sprite, particle, URP projector or renderer feature. Known particle shaders and stock URP decals open in their corresponding mode. If the preview proposes a source edit, **Save Web shader copy** saves it as a separate asset. Choose **Preview project** to check how the asset is used in the build.
+
 ## Prepare a project
 
 1. Install **Web Build Support** in Unity Hub. In **File > Build Profiles**, switch to **Web** and add your scenes.
@@ -34,10 +40,6 @@ For Built-in Standard and Standard (Specular setup), the URP/Lit preview shows h
 ![Unity material review showing the proposed URP/Lit properties for Courtyard Glass](Releases~/0.3.0-preview.1/Material-review.png)
 
 For Built-in **Particles/Standard Unlit** and **Particles/Standard Surface**, review the matching URP particle shader. The replacement carries over the blend mode, flipbook blending, emission toggle and custom render queue. For soft edges, enable the camera depth texture on the affected Web quality. For distortion, enable the opaque texture. Choose **Use particle settings on Web** to update an earlier replacement. If your effect relies on material UV tiling or a Multiply camera fade, review it in the player before keeping the replacement. The stock Legacy and Mobile **VertexLit Blended** shaders need a replacement in URP. Choose a custom fallback shader with alpha blending and matching emission. The generic Lit suggestion in this release starts opaque. The [particle comparison results](Releases~/0.3.0-preview.4/Verification.md) list which older particle shaders can keep their originals.
-
-## Try one shader
-
-Right-click a shader, Shader Graph or material and choose **Web Shader Bridge > Preview for WebGL 2**. For a particle effect, choose **Particle system** under **Draw as**. Particle shaders open in this mode automatically. Other choices include mesh or sprite, URP decal projector and renderer feature pass. A stock URP decal opens in projector mode. A proposed source edit can be saved as a separate shader with **Save Web shader copy**. Choose **Preview project** to check the build.
 
 **Advanced options** contains Scan, Preview, Apply, dynamic roots and reusable rules. **Compiler details** contains the full report. Commit `ProjectSettings/WebShaderBridge.asset` and the generated assets under `Assets/WebShaderBridge` after accepting project changes. The last project report is in `Library/WebShaderBridge/audit.txt`.
 
