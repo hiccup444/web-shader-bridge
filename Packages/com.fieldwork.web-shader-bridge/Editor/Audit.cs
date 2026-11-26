@@ -419,7 +419,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             }
             var maps = rule?.properties ?? new List<PropertyMap>();
             graphResources?.Inspect(target, notes);
-            var replacement = compiler.BuildMaterial(material, target, maps, rule?.keywords, convert, rule?.standardLit == true, rule?.standardParticles == true);
+            var replacement = compiler.BuildMaterial(material, target, maps, rule?.keywords, convert, rule?.standardLit == true, rule?.standardParticles == true, rule?.legacyDiffuse == true);
             try
             {
                 var targetKeys = DeclaredKeywords(replacement);
@@ -474,6 +474,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     webOnly = webOnly,
                     optionalTextures = convert && optionalTextures.Length > 0 ? optionalTextures : null,
                     properties = maps,
+                    legacyDiffuse = rule?.legacyDiffuse == true,
                     standardLit = rule?.standardLit == true,
                     standardParticles = rule?.standardParticles == true,
                     keywords = rule?.keywords,

@@ -1,6 +1,6 @@
 {
   "name": "com.fieldwork.web-shader-bridge",
-  "version": "0.3.0-preview.5",
+  "version": "0.3.0-preview.6",
   "displayName": "Web Shader Bridge",
   "description": "Audit WebGL 2 shader variants and apply reviewed material substitutions in Web players.",
   "unity": "6000.0",

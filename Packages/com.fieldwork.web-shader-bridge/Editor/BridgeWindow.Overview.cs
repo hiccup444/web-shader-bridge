@@ -250,7 +250,8 @@ namespace Fieldwork.WebShaderBridge.Editor
                 if (GUILayout.Button("Choose a custom Web replacement")) OpenRule(null, material);
                 return;
             }
-            if (rule.standardParticles) EditorGUILayout.LabelField(StandardParticles.Description(material), EditorStyles.wordWrappedLabel);
+            if (rule.legacyDiffuse) EditorGUILayout.LabelField(LegacyDiffuse.Description(material), EditorStyles.wordWrappedLabel);
+            else if (rule.standardParticles) EditorGUILayout.LabelField(StandardParticles.Description(material), EditorStyles.wordWrappedLabel);
             else if (rule.standardLit) EditorGUILayout.LabelField(StandardLit.Description(material), EditorStyles.wordWrappedLabel);
             else if (StandardLit.Supports(material, choices[destination]))
                 EditorGUILayout.HelpBox("This material has a custom Standard mode. Choose a rendering mode in its Inspector to translate the surface settings.", MessageType.Warning);

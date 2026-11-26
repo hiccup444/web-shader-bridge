@@ -40,6 +40,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         [Tooltip("Use this fallback even when the original compiles, for example after a visual test in a browser.")]
         public bool alwaysUseOnWeb;
         [Tooltip("Translate Standard rendering mode, smoothness and workflow for URP/Lit.")]
+        public bool legacyDiffuse;
         public bool standardLit;
         public bool standardParticles;
         public List<PropertyMap> properties = new List<PropertyMap>();

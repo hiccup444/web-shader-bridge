@@ -127,6 +127,45 @@ namespace Fieldwork.WebShaderBridge.Tests
         }
 
 #if FIELDWORK_TEST_URP
+        [TestCase("Legacy Shaders/Transparent/Diffuse", 3000, false)]
+        [TestCase("Legacy Shaders/Transparent/Cutout/Diffuse", 2450, true)]
+        public void LegacyDiffuseUsesTheSourceOpacityAndTextureTransform(string sourceName, int queue, bool cutout)
+        {
+            var source = new Material(Shader.Find(sourceName));
+            Material copy = null;
+            try
+            {
+                source.SetColor("_Color", new Color(.3f, .7f, .5f, .64f));
+                source.SetTexture("_MainTex", Texture2D.grayTexture);
+                source.SetTextureScale("_MainTex", new Vector2(2, .75f));
+                source.SetTextureOffset("_MainTex", new Vector2(.1f, .2f));
+                if (cutout) source.SetFloat("_Cutoff", .62f);
+                var target = FallbackSuggestions.Targets(source)[0];
+                Assert.AreEqual("Universal Render Pipeline/Simple Lit", target.name);
+                var rule = FallbackSuggestions.Suggest(source, target);
+                Assert.IsTrue(rule.legacyDiffuse);
+                copy = MaterialBuilder.Create(source, target, rule.properties, rule.keywords, legacyDiffuse: true);
+                Assert.AreEqual(queue, copy.renderQueue);
+                Assert.AreEqual(cutout ? 1 : 0, copy.GetFloat("_ZWrite"));
+                Assert.AreEqual(cutout, copy.IsKeywordEnabled("_ALPHATEST_ON"));
+                Assert.AreEqual(!cutout, copy.IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT"));
+                Assert.IsFalse(copy.IsKeywordEnabled("_SPECULAR_COLOR"));
+                Assert.IsFalse(copy.IsKeywordEnabled("_ALPHAPREMULTIPLY_ON"));
+                Assert.AreEqual(source.GetColor("_Color"), copy.GetColor("_BaseColor"));
+                Assert.AreSame(Texture2D.grayTexture, copy.GetTexture("_BaseMap"));
+                Assert.AreEqual(source.GetTextureScale("_MainTex"), copy.GetTextureScale("_BaseMap"));
+                Assert.AreEqual(source.GetTextureOffset("_MainTex"), copy.GetTextureOffset("_BaseMap"));
+                if (cutout) Assert.AreEqual(.62f, copy.GetFloat("_Cutoff"));
+                Assert.IsFalse(FallbackSuggestions.Suggest(source, Shader.Find("Universal Render Pipeline/Lit")).legacyDiffuse);
+                Assert.AreEqual(-1, source.rawRenderQueue);
+            }
+            finally
+            {
+                if (copy) UnityEngine.Object.DestroyImmediate(copy);
+                UnityEngine.Object.DestroyImmediate(source);
+            }
+        }
+
         [TestCase("Legacy Shaders/Particles/VertexLit Blended", true)]
         [TestCase("Mobile/Particles/VertexLit Blended", false)]
         public void VertexLitParticleReplacementKeepsTransparencyAndTexturedEmission(string sourceName, bool emission)

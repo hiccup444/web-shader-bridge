@@ -16,7 +16,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             string source = material.shader.name;
             bool particle = particleDraw || source.IndexOf("particle", StringComparison.OrdinalIgnoreCase) >= 0;
             bool unlit = source.IndexOf("unlit", StringComparison.OrdinalIgnoreCase) >= 0;
-            string[] surface = unlit ? new[] { "Unlit", "Simple Lit", "Lit" } : new[] { "Lit", "Simple Lit", "Unlit" };
+            string[] surface = LegacyDiffuse.IsSource(material) ? new[] { "Simple Lit", "Lit", "Unlit" } : unlit ? new[] { "Unlit", "Simple Lit", "Lit" } : new[] { "Lit", "Simple Lit", "Unlit" };
             string[] particles = unlit ? new[] { "Particles/Unlit", "Particles/Simple Lit", "Particles/Lit" } :
                 new[] { "Particles/Lit", "Particles/Simple Lit", "Particles/Unlit" };
             return (particle ? particles.Concat(surface) : surface.Concat(particles)).Select(s => Shader.Find(Urp + s))
@@ -34,6 +34,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         {
             var rule = new FallbackRule { material = material, fallback = target };
             var source = material.shader;
+            rule.legacyDiffuse = LegacyDiffuse.Supports(material, target);
             rule.standardLit = StandardLit.Supports(material, target) && StandardLit.ValidMode(material);
             rule.standardParticles = StandardParticles.Supports(material, target) && StandardParticles.ValidMode(material);
             void Map(ShaderPropertyFlags flag, params string[] names)
@@ -62,6 +63,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             Map(0, "_EmissionColor", "_EmissiveColor");
             Map(0, "_Cutoff", "_AlphaCutoff");
             Map(0, "_AlphaClip");
+            if (rule.legacyDiffuse) return rule;
             if (rule.standardLit)
             {
                 rule.properties.Add(new PropertyMap { from = "_GlossyReflections", to = "_EnvironmentReflections" });
@@ -111,6 +113,41 @@ namespace Fieldwork.WebShaderBridge.Editor
                 rule.keywords.Add(map);
             }
             return rule;
+        }
+    }
+
+    internal static class LegacyDiffuse
+    {
+        const string Fade = "Legacy Shaders/Transparent/Diffuse";
+        const string Cutout = "Legacy Shaders/Transparent/Cutout/Diffuse";
+        const string Target = "Packages/com.unity.render-pipelines.universal/Shaders/SimpleLit.shader";
+
+        internal static bool IsSource(Material material) => FallbackSuggestions.BuiltInMaterial(material) &&
+            (material.shader.name == Fade || material.shader.name == Cutout);
+
+        internal static bool Supports(Material material, Shader target) => IsSource(material) && target && AssetDatabase.GetAssetPath(target) == Target;
+
+        internal static string Description(Material material) => material.shader.name == Cutout ?
+            "Keeps the texture, tint and alpha cutoff. Check the cutout edges and lighting in the Web player." :
+            "Keeps the texture, tint and alpha blending. Check the transparency and lighting in the Web player.";
+
+        internal static void SetInputs(Material source, Material target)
+        {
+            if (!Supports(source, target.shader)) throw new ArgumentException("Use the stock URP Simple Lit shader for a Legacy Diffuse replacement.");
+            bool cutout = source.shader.name == Cutout;
+            target.SetFloat("_Surface", cutout ? 0 : 1);
+            target.SetFloat("_AlphaClip", cutout ? 1 : 0);
+            target.SetFloat("_Blend", 0);
+            target.SetFloat("_BlendModePreserveSpecular", 0);
+            target.SetFloat("_SpecularHighlights", 1);
+        }
+
+        internal static void Validate(Material source, Material target)
+        {
+            var type = Type.GetType("UnityEditor.Rendering.Universal.ShaderGUI.SimpleLitShader, Unity.RenderPipelines.Universal.Editor");
+            if (type == null) throw new InvalidOperationException("Install the URP Simple Lit material inspector to prepare this replacement.");
+            ((ShaderGUI)Activator.CreateInstance(type, true)).ValidateMaterial(target);
+            if (source.rawRenderQueue >= 0) target.renderQueue = source.rawRenderQueue;
         }
     }
 
