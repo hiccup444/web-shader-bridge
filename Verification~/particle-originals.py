@@ -45,6 +45,15 @@ settings = project / "ProjectSettings"
 settings.mkdir()
 for item in ("ProjectVersion.txt", "ProjectSettings.asset", "QualitySettings.asset", "GraphicsSettings.asset"):
     shutil.copy2(source / "ProjectSettings" / item, settings / item)
+source_dependencies = json.loads((source / "Packages/packages-lock.json").read_text())["dependencies"]
+package = source_dependencies["com.fieldwork.web-shader-bridge"]
+if package["source"] != "local-tarball" or not package["version"].startswith("file:"):
+    raise RuntimeError("Use a particle fixture prepared from a release tarball.")
+release = source / "Packages" / package["version"][5:]
+copied = [f for f in (assets / "ParticlePairs").rglob("*") if f.is_file()]
+copied += [assets / "ParticlePairs.unity", scripts / "ParticleComparison.cs", *settings.iterdir()]
+write(project / "native-inputs.json", {"source_tar_sha256": sha256(release.read_bytes()).hexdigest(),
+      "copied_inputs": {f.relative_to(project).as_posix(): sha256(f.read_bytes()).hexdigest() for f in sorted(copied)}})
 packages = project / "Packages"
 packages.mkdir()
 urp = json.loads((source / "Packages/packages-lock.json").read_text())["dependencies"]["com.unity.render-pipelines.universal"]["version"]

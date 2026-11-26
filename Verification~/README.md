@@ -82,12 +82,14 @@ git archive --format=tar.gz --prefix=package/ --output=com.fieldwork.web-shader-
 
 ## Standard particle materials
 
-Run the particle comparison in an empty URP project. It installs the supplied tarball, builds a Web player and checks each replacement against a stock URP material in Chrome and Firefox. The original shader comparison uses the same input materials and builds two independent players without the bridge installed.
+Choose a short empty project path on Windows, such as `C:\qa\particles`. The fixture prepares its own URP project. It installs the supplied tarball, builds a Web player and checks each replacement against a stock URP material in Chrome and Firefox. The original shader comparison uses the same input materials and builds two independent players without the bridge installed.
 
 ```text
 python particles.py --editor <Unity.exe> --package <release.tgz> --project <particle-project>
 python particle-originals.py --editor <Unity.exe> --inputs <particle-project> --project <empty-directory>
 ```
+
+To check the Project window command in an existing fixture project on the Web target, execute `Fieldwork.WebShaderBridge.Verification.ParticleMenu.Check`. It opens the real asset menu on four selections and checks that previews leave the saved approvals intact.
 
 The first run writes `particles.json` and `particle-states.tsv`. The original shader run writes `native-particles.tsv` and the rendered images for each input.
 
