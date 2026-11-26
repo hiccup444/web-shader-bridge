@@ -14,6 +14,7 @@ parser.add_argument("--editor-version", default="6000.0.65f1")
 parser.add_argument("--package", type=Path, required=True)
 parser.add_argument("--project", type=Path, required=True)
 parser.add_argument("--workers", type=int, default=4, help="Number of Unity job and import workers.")
+parser.add_argument("--timeout", type=int, default=1800, help="Time limit in seconds for each verification step.")
 parser.add_argument("--suite", choices=("materials", "profile"), required=True)
 args = parser.parse_args()
 if args.workers < 1:
@@ -56,7 +57,7 @@ shutil.copy2(fixtures / "Review~/Editor/ReviewProject.cs", code / "Editor")
 }, indent=2))
 
 def run(*command):
-    subprocess.run(command, cwd=project, check=True, timeout=1800,
+    subprocess.run(command, cwd=project, check=True, timeout=args.timeout,
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 def unity(method, target="WebGL"):

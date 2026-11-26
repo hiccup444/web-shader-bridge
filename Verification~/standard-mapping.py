@@ -15,6 +15,7 @@ parser.add_argument("--editor-version", required=True)
 parser.add_argument("--package", type=Path, required=True)
 parser.add_argument("--project", type=Path, required=True)
 parser.add_argument("--workers", type=int, default=3, help="Number of Unity job and import workers.")
+parser.add_argument("--timeout", type=int, default=1800, help="Time limit in seconds for the Editor test run.")
 parser.add_argument("--retry", action="store_true", help="Reuse the project created for this Editor and tarball.")
 args = parser.parse_args()
 if args.workers < 1:
@@ -70,7 +71,7 @@ subprocess.run([editor, "-batchmode", "-projectPath", project, "-buildTarget", "
                 "-job-worker-count", str(args.workers), "-desiredWorkerCount", str(args.workers),
                 "-runTests", "-testPlatform", "EditMode",
                 "-testFilter", ";".join(suite + method for method in methods),
-                "-testResults", xml, "-logFile", log], check=True, timeout=1800)
+                "-testResults", xml, "-logFile", log], check=True, timeout=args.timeout)
 rows = list(ET.parse(xml).iter("test-case"))
 counts = {method: 0 for method in methods}
 for row in rows:
