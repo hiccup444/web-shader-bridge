@@ -35,6 +35,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             var rule = new FallbackRule { material = material, fallback = target };
             var source = material.shader;
             rule.standardLit = StandardLit.Supports(material, target) && StandardLit.ValidMode(material);
+            rule.standardParticles = StandardParticles.Supports(material, target) && StandardParticles.ValidMode(material);
             void Map(ShaderPropertyFlags flag, params string[] names)
             {
                 int Find(Shader shader)
@@ -66,20 +67,32 @@ namespace Fieldwork.WebShaderBridge.Editor
                 rule.properties.Add(new PropertyMap { from = "_GlossyReflections", to = "_EnvironmentReflections" });
                 return rule;
             }
+            if (rule.standardParticles) return rule;
             foreach (string key in new[] { "_ALPHATEST_ON", "_NORMALMAP", "_EMISSION" })
                 if (source.keywordSpace.FindKeyword(key).isValid && target.keywordSpace.FindKeyword(key).isValid)
                     rule.keywords.Add(new KeywordMap { from = key, to = key, operation = KeywordMap.Operation.Copy });
             return rule;
         }
 
+        internal static FallbackRule EarlierMapping(Material material, List<FallbackRule> rules)
+        {
+            if (!material || !material.shader) return null;
+            var current = rules.FirstOrDefault(r => r != null && r.material == material) ??
+                rules.FirstOrDefault(r => r != null && !r.material && r.shader == material.shader);
+            if (current == null || current.standardLit || current.standardParticles) return null;
+            return (StandardLit.Supports(material, current.fallback) && StandardLit.ValidMode(material)) ||
+                   (StandardParticles.Supports(material, current.fallback) && StandardParticles.ValidMode(material)) ? current : null;
+        }
+
         internal static FallbackRule UpgradeStandard(Material material, FallbackRule earlier)
         {
             var rule = Suggest(material, earlier.fallback);
-            if (!rule.standardLit) throw new ArgumentException("Choose a Standard material and URP/Lit to upgrade this mapping.");
+            if (!rule.standardLit && !rule.standardParticles) throw new ArgumentException("Choose a supported Standard material and its corresponding URP shader.");
             rule.alwaysUseOnWeb = earlier.alwaysUseOnWeb;
             foreach (var map in earlier.properties)
             {
-                if (map.to is "_Surface" or "_AlphaClip" or "_Blend" or "_BlendModePreserveSpecular" or "_WorkflowMode" or "_Smoothness") continue;
+                if (map.to is "_Surface" or "_AlphaClip" or "_Blend" or "_BlendModePreserveSpecular" or "_Smoothness") continue;
+                if ((rule.standardLit && map.to == "_WorkflowMode") || (rule.standardParticles && (map.to == "_FlipbookBlending" || map.to == "_BlendOp"))) continue;
                 rule.properties.RemoveAll(m => m.to == map.to);
                 rule.properties.Add(map);
             }

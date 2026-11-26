@@ -80,6 +80,17 @@ From the repository root, archive the committed package directory. Use the versi
 git archive --format=tar.gz --prefix=package/ --output=com.fieldwork.web-shader-bridge-0.2.4.tgz HEAD:Packages/com.fieldwork.web-shader-bridge
 ```
 
+## Standard particle materials
+
+Run the particle comparison in an empty URP project. It installs the supplied tarball, builds a Web player and checks each replacement against a stock URP material in Chrome and Firefox. The original shader comparison uses the same input materials and builds two independent players without the bridge installed.
+
+```text
+python particles.py --editor <Unity.exe> --package <release.tgz> --project <particle-project>
+python particle-originals.py --editor <Unity.exe> --inputs <particle-project> --project <empty-directory>
+```
+
+The first run writes `particles.json` and `particle-states.tsv`. The original shader run writes `native-particles.tsv` and the rendered images for each input.
+
 ## Material window and Shader Graph
 
 Run the stock Shader Graph cases against a release tarball in an empty project. Use a short project path on Windows.

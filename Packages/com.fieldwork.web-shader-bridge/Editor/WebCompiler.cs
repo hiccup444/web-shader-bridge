@@ -246,9 +246,9 @@ namespace Fieldwork.WebShaderBridge.Editor
             return restricted;
         }
 
-        internal Material BuildMaterial(Material source, Shader target, List<PropertyMap> properties, List<KeywordMap> keywords, bool sameLayout, bool standardLit = false)
+        internal Material BuildMaterial(Material source, Shader target, List<PropertyMap> properties, List<KeywordMap> keywords, bool sameLayout, bool standardLit = false, bool standardParticles = false)
         {
-            if (sameLayout || standardLit) return MaterialBuilder.Create(source, target, properties, keywords, sameLayout, standardLit);
+            if (sameLayout || standardLit || standardParticles) return MaterialBuilder.Create(source, target, properties, keywords, sameLayout, standardLit, standardParticles);
             Shader sourceLayout = source.shader ? Layout(source.shader) : null;
             Shader targetLayout = Layout(target);
             Material input = source;
@@ -375,6 +375,8 @@ namespace Fieldwork.WebShaderBridge.Editor
             }
             var layout = Layout(shader);
             var regions = subSources[shader];
+            string path = AssetDatabase.GetAssetPath(shader);
+            bool cameraTextures = urp && (path.EndsWith(".shadergraph", StringComparison.OrdinalIgnoreCase) || StandardParticles.StockTarget(path));
             var data = ShaderUtil.GetShaderData(layout);
             var errors = new List<string>();
             string variant = keywords.Length == 0 ? "<default>" : string.Join(" ", keywords);
@@ -540,7 +542,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                         compiled++;
                         color |= drawable;
                         resources.UnionWith(IntegerSamplers.Read(result.ShaderData));
-                        if (urp && AssetDatabase.GetAssetPath(shader).EndsWith(".shadergraph", StringComparison.OrdinalIgnoreCase))
+                        if (cameraTextures)
                             foreach (var binding in result.TextureBindings ?? Array.Empty<ShaderData.TextureBindingInfo>())
                                 if (binding.Name == GraphResources.Color || binding.Name == GraphResources.Depth) resources.Add((binding.Name, "camera"));
                         int textures = IntegerSamplers.FragmentTextures(result.ShaderData);

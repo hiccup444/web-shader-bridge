@@ -34,6 +34,9 @@ namespace Fieldwork.WebShaderBridge.Editor
         readonly HashSet<string> referencedPrefabs = new HashSet<string>(StringComparer.Ordinal);
         readonly HashSet<ScriptableObject> prefabOwners = new HashSet<ScriptableObject>();
         readonly HashSet<string> wholeAssets = new HashSet<string>(StringComparer.Ordinal);
+        readonly HashSet<Material> materialRoots = new HashSet<Material>();
+        readonly HashSet<Material> inheritedOnly = new HashSet<Material>();
+        readonly Dictionary<string, Material[]> materialFiles = new Dictionary<string, Material[]>(StringComparer.Ordinal);
         internal bool urp, skinned;
 
         void Record(string path, string owner, bool inBuild)
@@ -63,8 +66,15 @@ namespace Fieldwork.WebShaderBridge.Editor
             }
         }
 
-        internal bool IncludesMaterial(string path, Material material) => wholeAssets.Contains(path) ||
-            !settingsMaterials.TryGetValue(path, out var selected) || selected.Contains(material);
+        internal Material[] MaterialsAt(string path)
+        {
+            if (!materialFiles.TryGetValue(path, out var materials) || materials.Any(m => !m))
+                materialFiles[path] = materials = AssetDatabase.LoadAllAssetsAtPath(path).OfType<Material>().ToArray();
+            return materials;
+        }
+
+        internal bool IncludesMaterial(string path, Material material) => !inheritedOnly.Contains(material) && (wholeAssets.Contains(path) ||
+            !settingsMaterials.TryGetValue(path, out var selected) || selected.Contains(material));
 
         void SettingMaterial(Material material, string owner, bool normal)
         {
@@ -73,17 +83,20 @@ namespace Fieldwork.WebShaderBridge.Editor
             Record(path, owner, true);
             if (!settingsMaterials.TryGetValue(path, out var selected)) settingsMaterials[path] = selected = new HashSet<Material>();
             selected.Add(material);
+            materialRoots.Add(material);
             if (normal) normalDraws.Add(material);
         }
 
         void CollectMaterials(Object asset, string owner)
         {
+            if (asset is Material direct) materialRoots.Add(direct);
             string root = AssetDatabase.GetAssetPath(asset);
             if (string.IsNullOrEmpty(root) || !IsProjectAsset(root)) return;
             foreach (string path in AssetDatabase.GetDependencies(root, true))
             {
                 var type = AssetDatabase.GetMainAssetTypeAtPath(path);
-                if (type == typeof(Material) || type == typeof(GameObject) || path.EndsWith(".asset", StringComparison.OrdinalIgnoreCase))
+                if (type == typeof(Material) || type == typeof(GameObject) || typeof(ScriptableObject).IsAssignableFrom(type) ||
+                    path.EndsWith(".asset", StringComparison.OrdinalIgnoreCase))
                 {
                     Record(path, owner, true);
                     wholeAssets.Add(path);
@@ -367,6 +380,53 @@ namespace Fieldwork.WebShaderBridge.Editor
             return result;
         }
 
+        void FindInheritedParents(IEnumerable<string> roots)
+        {
+            var parents = new Dictionary<string, Material>(StringComparer.Ordinal);
+            var links = new Dictionary<string, HashSet<Material>>(StringComparer.Ordinal);
+            foreach (string path in used)
+            {
+                if (path == Recipe.PathName) continue;
+                var type = AssetDatabase.GetMainAssetTypeAtPath(path);
+                if (type != typeof(Material) && type != typeof(GameObject) && !path.EndsWith(".asset", StringComparison.OrdinalIgnoreCase)) continue;
+                foreach (var child in MaterialsAt(path))
+                {
+                    var parent = child.parent;
+                    if (!parent || !AssetDatabase.IsMainAsset(parent)) continue;
+                    string inherited = AssetDatabase.GetAssetPath(parent);
+                    if (!inherited.EndsWith(".mat", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!links.TryGetValue(path, out var materials)) links[path] = materials = new HashSet<Material>();
+                    materials.Add(parent);
+                    parents[inherited] = parent;
+                }
+            }
+            if (parents.Count == 0) return;
+            foreach (string root in roots) parents.Remove(root);
+            foreach (var material in materialRoots.Concat(normalDraws).Concat(featurePasses.Keys).Concat(projectors.Keys))
+                parents.Remove(AssetDatabase.GetAssetPath(material));
+            if (parents.Count == 0) return;
+            var ambiguous = new HashSet<string>(links.Keys.Concat(parents.Keys), StringComparer.Ordinal);
+            var others = used.Where(p => IsProjectAsset(p) && p != Recipe.PathName && !ambiguous.Contains(p)).ToArray();
+            if (others.Length != 0)
+                foreach (string dependency in AssetDatabase.GetDependencies(others, false)) parents.Remove(dependency);
+            foreach (string owner in ambiguous)
+            {
+                if (parents.Count == 0) break;
+                links.TryGetValue(owner, out var inherited);
+                foreach (string dep in AssetDatabase.GetDependencies(owner, false))
+                {
+                    if (dep == owner || !parents.TryGetValue(dep, out var parent)) continue;
+                    if (inherited == null || !inherited.Contains(parent)) { parents.Remove(dep); continue; }
+                    // A container can both embed a variant and directly reference its parent.
+                    var assets = AssetDatabase.LoadAllAssetsAtPath(owner);
+                    var objects = assets.Where(a => a && !(a is Material)).Concat(assets.OfType<GameObject>()
+                        .SelectMany(g => g.GetComponentsInChildren<Component>(true)).Where(c => c)).Distinct();
+                    if (objects.Any(a => References(a).Contains(parent))) parents.Remove(dep);
+                }
+            }
+            inheritedOnly.UnionWith(parents.Values);
+        }
+
         internal static Inventory Collect(string[] scenes, bool includeLoosePrefabs, bool interactive = false)
         {
             var result = Environment(out var webPipelines);
@@ -489,6 +549,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 }
                 result.directShaders.UnionWith(deps);
             }
+            result.FindInheritedParents(roots.Where(r => r.Value).Select(r => r.Key));
             return result;
         }
     }

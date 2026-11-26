@@ -13,7 +13,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         Audit review;
         Audit assetReview;
         [SerializeField] UnityEngine.Object inspected;
-        enum Draw { Surface, Projector, Numbered }
+        enum Draw { Surface, Projector, Numbered, Particles }
         [SerializeField] Draw draw;
         int? SelectedPass => draw == Draw.Numbered ? pass : (int?)null;
         [SerializeField] int pass;
@@ -33,7 +33,8 @@ namespace Fieldwork.WebShaderBridge.Editor
             var window = GetWindow<BridgeWindow>("Web Shader Bridge");
             window.inspected = Selection.activeObject;
             var shader = window.inspected is Material material ? material.shader : window.inspected as Shader;
-            window.draw = WebCompiler.PrefersProjector(shader) ? Draw.Projector : Draw.Surface;
+            window.draw = WebCompiler.PrefersProjector(shader) ? Draw.Projector :
+                shader && shader.name.IndexOf("particle", StringComparison.OrdinalIgnoreCase) >= 0 ? Draw.Particles : Draw.Surface;
             window.PreviewAsset();
         }
 
@@ -148,9 +149,10 @@ namespace Fieldwork.WebShaderBridge.Editor
                 report = (preview ? "Preview" : "Scan") + " - " + audit.errors.Count + " unresolved\n\n" + audit.Text;
                 var choices = preview ? WebPreparation.NeedsReview(audit, accepted) : new List<Entry>();
                 pending = choices;
-                earlierStandard = preview ? audit.recipe.entries.Where(e => !e.convert && !e.standardLit)
+                earlierStandard = preview ? audit.recipe.entries.Where(e => !e.convert && !e.standardLit && !e.standardParticles)
                     .Select(e => (material: e.material.Load<Material>(), target: e.shader.Load<Shader>()))
-                    .Where(m => StandardLit.Supports(m.material, m.target) && StandardLit.ValidMode(m.material))
+                    .Where(m => (StandardLit.Supports(m.material, m.target) && StandardLit.ValidMode(m.material)) ||
+                        (StandardParticles.Supports(m.material, m.target) && StandardParticles.ValidMode(m.material)))
                     .Select(m => m.material).ToArray() : Array.Empty<Material>();
                 isPreview = preview;
                 review = audit;
@@ -169,9 +171,9 @@ namespace Fieldwork.WebShaderBridge.Editor
             EditorGUILayout.LabelField("Single asset preview", EditorStyles.boldLabel);
             using (new EditorGUI.DisabledScope(true)) EditorGUILayout.ObjectField(inspected, typeof(UnityEngine.Object), false);
             EditorGUI.BeginChangeCheck();
-            draw = (Draw)EditorGUILayout.Popup("Draw as", (int)draw, new[] { "Mesh or sprite", "URP decal projector", "Renderer feature pass" });
+            draw = (Draw)EditorGUILayout.Popup("Draw as", (int)draw, new[] { "Mesh or sprite", "URP decal projector", "Renderer feature pass", "Particle system" });
             if (draw == Draw.Numbered) pass = Mathf.Max(0, EditorGUILayout.IntField("Pass index", pass));
-            if (EditorGUI.EndChangeCheck()) { assetReview = null; report = "Preview the selected pass."; }
+            if (EditorGUI.EndChangeCheck()) { assetReview = null; choosing = null; report = "Preview the selected draw."; }
             EditorGUILayout.BeginHorizontal();
             if (GUILayout.Button("Preview asset")) PreviewAsset();
             if (assetReview?.selectedCode != null && GUILayout.Button("Save Web shader copy..."))
@@ -191,12 +193,15 @@ namespace Fieldwork.WebShaderBridge.Editor
             EditorGUILayout.EndHorizontal();
             if (assetReview != null && inspected && EditorUserBuildSettings.activeBuildTarget == BuildTarget.WebGL)
             {
-                if (assetReview.errors.Count != 0 && draw != Draw.Projector && inspected is Material failed && assetReview.IsUrp) DrawSuggestion(failed);
+                var picked = inspected as Material;
+                bool surface = draw == Draw.Surface || draw == Draw.Particles;
                 if (assetReview.errors.Count == 0)
                 {
+                    if (picked && surface && assetReview.IsUrp) DrawEarlierMapping(picked);
                     showFallback = EditorGUILayout.Foldout(showFallback, "Fallback options", true);
                     if (!showFallback) return;
                 }
+                if (picked && surface && assetReview.IsUrp) DrawSuggestion(picked, draw == Draw.Particles);
                 var shader = inspected is Material material ? material.shader : inspected as Shader;
                 if (shader && GUILayout.Button("Edit shader fallback")) OpenRule(shader, null);
                 if (inspected is Material selected && GUILayout.Button("Edit material fallback")) OpenRule(null, selected);

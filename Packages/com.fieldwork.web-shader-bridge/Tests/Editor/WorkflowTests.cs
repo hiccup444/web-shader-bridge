@@ -127,6 +127,99 @@ namespace Fieldwork.WebShaderBridge.Tests
         }
 
 #if FIELDWORK_TEST_URP
+        [TestCase("Particles/Standard Unlit", "Unlit", 0, 0, 0)]
+        [TestCase("Particles/Standard Unlit", "Unlit", 1, 0, 0)]
+        [TestCase("Particles/Standard Unlit", "Unlit", 2, 1, 0)]
+        [TestCase("Particles/Standard Unlit", "Unlit", 3, 1, 1)]
+        [TestCase("Particles/Standard Unlit", "Unlit", 4, 1, 2)]
+        [TestCase("Particles/Standard Unlit", "Unlit", 5, 1, 2)]
+        [TestCase("Particles/Standard Unlit", "Unlit", 6, 1, 3)]
+        [TestCase("Particles/Standard Surface", "Lit", 2, 1, 0)]
+        [TestCase("Particles/Standard Surface", "Lit", 4, 1, 2)]
+        [TestCase("Particles/Standard Surface", "Lit", 5, 1, 2)]
+        public void StandardParticlesUseTheSelectedSurfaceAndBlend(string sourceName, string targetName, int mode, int surface, int blend)
+        {
+            var source = new Material(Shader.Find(sourceName));
+            var target = Shader.Find("Universal Render Pipeline/Particles/" + targetName);
+            Material copy = null;
+            try
+            {
+                source.SetFloat("_Mode", mode);
+                source.SetFloat("_FlipbookMode", 1);
+                source.SetFloat("_CameraFadingEnabled", 1);
+                source.SetFloat("_SoftParticlesEnabled", 1);
+                source.SetFloat("_EmissionEnabled", 0);
+                source.SetColor("_EmissionColor", Color.red);
+                source.renderQueue = 3117;
+                var rule = FallbackSuggestions.Suggest(source, target);
+                Assert.IsTrue(rule.standardParticles);
+                copy = MaterialBuilder.Create(source, target, rule.properties, rule.keywords, standardParticles: true);
+                Assert.AreEqual(surface, copy.GetFloat("_Surface"));
+                Assert.AreEqual(blend, copy.GetFloat("_Blend"));
+                Assert.AreEqual(mode == 1, copy.IsKeywordEnabled("_ALPHATEST_ON"));
+                Assert.AreEqual(surface == 1, copy.IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT"));
+                Assert.AreEqual(surface == 1, copy.IsKeywordEnabled("_SOFTPARTICLES_ON"));
+                Assert.IsTrue(copy.IsKeywordEnabled("_FLIPBOOKBLENDING_ON"));
+                Assert.IsFalse(copy.IsKeywordEnabled("_EMISSION"));
+                Assert.AreEqual(3117, copy.rawRenderQueue);
+                Assert.AreEqual((int)(mode == 5 ? UnityEngine.Rendering.BlendOp.ReverseSubtract : UnityEngine.Rendering.BlendOp.Add), copy.GetFloat("_BlendOp"));
+                if (mode == 2 || mode == 4 || mode == 5) Assert.AreEqual((int)UnityEngine.Rendering.BlendMode.SrcAlpha, copy.GetFloat("_SrcBlend"));
+            }
+            finally
+            {
+                if (copy) UnityEngine.Object.DestroyImmediate(copy);
+                UnityEngine.Object.DestroyImmediate(source);
+            }
+        }
+
+        [Test]
+        public void UpgradedParticleRuleKeepsExplicitPropertyAndKeywordOverrides()
+        {
+            var source = new Material(Shader.Find("Particles/Standard Unlit"));
+            Material result = null;
+            try
+            {
+                source.SetFloat("_Mode", 2);
+                source.SetFloat("_CameraFadingEnabled", 1);
+                source.SetFloat("_EmissionEnabled", 0);
+                var earlier = new FallbackRule { material = source, fallback = Shader.Find("Universal Render Pipeline/Particles/Unlit"), alwaysUseOnWeb = true };
+                earlier.properties.Add(new PropertyMap { from = "_Mode", to = "_BlendOp" });
+                earlier.properties.Add(new PropertyMap { from = "_CameraFadingEnabled", to = "_DistortionEnabled" });
+                earlier.keywords.Add(new KeywordMap { operation = KeywordMap.Operation.Enable, to = "_EMISSION" });
+                var upgrade = FallbackSuggestions.UpgradeStandard(source, earlier);
+                Assert.IsFalse(earlier.standardParticles);
+                Assert.IsTrue(upgrade.standardParticles);
+                Assert.IsTrue(upgrade.alwaysUseOnWeb);
+                result = MaterialBuilder.Create(source, upgrade.fallback, upgrade.properties, upgrade.keywords, standardParticles: true);
+                Assert.AreEqual((float)UnityEngine.Rendering.BlendOp.Add, result.GetFloat("_BlendOp"));
+                Assert.AreEqual(1f, result.GetFloat("_DistortionEnabled"));
+                Assert.IsTrue(result.IsKeywordEnabled("_DISTORTION_ON"));
+                Assert.IsTrue(result.IsKeywordEnabled("_EMISSION"));
+                Assert.AreEqual(0f, source.GetFloat("_DistortionEnabled"));
+            }
+            finally
+            {
+                if (result) UnityEngine.Object.DestroyImmediate(result);
+                UnityEngine.Object.DestroyImmediate(source);
+            }
+        }
+
+        [TestCase(7f)]
+        [TestCase(2.5f)]
+        public void CustomParticleBlendNeedsAnExplicitReplacement(float mode)
+        {
+            var source = new Material(Shader.Find("Particles/Standard Unlit"));
+            try
+            {
+                source.SetFloat("_Mode", mode);
+                var rule = FallbackSuggestions.Suggest(source, Shader.Find("Universal Render Pipeline/Particles/Unlit"));
+                Assert.IsTrue(StandardParticles.IsSource(source));
+                Assert.IsFalse(rule.standardParticles);
+                StringAssert.Contains("custom Web replacement", StandardParticles.Description(source));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(source); }
+        }
+
         [TestCase(0, 2000)]
         [TestCase(1, 2450)]
         [TestCase(2, 3000)]

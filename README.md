@@ -33,6 +33,8 @@ For Built-in Standard and Standard (Specular setup), the URP/Lit preview shows h
 
 ![Unity material review showing the proposed URP/Lit properties for Courtyard Glass](Releases~/0.3.0-preview.1/Material-review.png)
 
+For Built-in **Particles/Standard Unlit** and **Particles/Standard Surface**, choose the matching URP particle replacement in the material preview. It carries over the blend mode, flipbook blending, emission toggle and custom render queue. Soft edges need camera depth. Distortion needs the opaque texture. Earlier replacements can use **Use particle settings on Web**. Check materials with custom UV tiling or camera fades in the player.
+
 ## Try one shader
 
 Right-click a shader, Shader Graph or material and choose **Web Shader Bridge > Preview for WebGL 2**. **Draw as** selects a mesh or sprite, a URP decal projector, or a numbered renderer feature pass. A stock URP decal opens in projector mode. A proposed source edit can be saved as a separate shader with **Save Web shader copy**. Choose **Preview project** to check the build.

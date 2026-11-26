@@ -41,6 +41,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         public bool alwaysUseOnWeb;
         [Tooltip("Translate Standard rendering mode, smoothness and workflow for URP/Lit.")]
         public bool standardLit;
+        public bool standardParticles;
         public List<PropertyMap> properties = new List<PropertyMap>();
         public List<KeywordMap> keywords = new List<KeywordMap>();
     }

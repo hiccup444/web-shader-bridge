@@ -8,7 +8,7 @@ namespace Fieldwork.WebShaderBridge.Editor
 {
     internal sealed partial class BridgeWindow
     {
-        readonly Dictionary<Material, Shader[]> suggestions = new Dictionary<Material, Shader[]>();
+        readonly Dictionary<(Material, bool), Shader[]> suggestions = new Dictionary<(Material, bool), Shader[]>();
         readonly Dictionary<Material, string> accepted = new Dictionary<Material, string>();
         List<Entry> pending = new List<Entry>();
         Material[] earlierStandard = Array.Empty<Material>();
@@ -218,11 +218,12 @@ namespace Fieldwork.WebShaderBridge.Editor
             return "Unity could not verify this material for Web. Review a replacement or inspect the compiler details.";
         }
 
-        void DrawSuggestion(Material material)
+        void DrawSuggestion(Material material, bool? particleContext = null)
         {
             if (choosing != material)
             {
-                if (!suggestions.TryGetValue(material, out var targets)) suggestions[material] = targets = FallbackSuggestions.Targets(material, review != null && review.ParticleDraw(material));
+                bool particles = particleContext ?? (review != null && review.ParticleDraw(material));
+                if (!suggestions.TryGetValue((material, particles), out var targets)) suggestions[(material, particles)] = targets = FallbackSuggestions.Targets(material, particles);
                 if (targets.Length != 0 && GUILayout.Button("Review " + targets[0].name.Replace("Universal Render Pipeline/", "URP/") + " replacement..."))
                 {
                     choosing = material;
@@ -241,7 +242,16 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (choices.Length == 0) return;
             destination = EditorGUILayout.Popup("Web replacement", destination, choices.Select(s => s.name.Replace("Universal Render Pipeline/", "")).ToArray());
             var rule = FallbackSuggestions.Suggest(material, choices[destination]);
-            if (rule.standardLit) EditorGUILayout.LabelField(StandardLit.Description(material), EditorStyles.wordWrappedLabel);
+            if (StandardParticles.IsSource(material) && (!StandardParticles.ValidMode(material) || material.GetFloat("_Mode") == 5 && !rule.standardParticles))
+            {
+                string reason = StandardParticles.ValidMode(material) ? "Choose the matching URP particle shader to keep subtractive blending, or assign a custom replacement." :
+                    StandardParticles.Description(material);
+                EditorGUILayout.HelpBox(reason, MessageType.Warning);
+                if (GUILayout.Button("Choose a custom Web replacement")) OpenRule(null, material);
+                return;
+            }
+            if (rule.standardParticles) EditorGUILayout.LabelField(StandardParticles.Description(material), EditorStyles.wordWrappedLabel);
+            else if (rule.standardLit) EditorGUILayout.LabelField(StandardLit.Description(material), EditorStyles.wordWrappedLabel);
             else if (StandardLit.Supports(material, choices[destination]))
                 EditorGUILayout.HelpBox("This material has a custom Standard mode. Choose a rendering mode in its Inspector to translate the surface settings.", MessageType.Warning);
             EditorGUILayout.LabelField("The replacement can change the look. Check transparency, lighting and particles in the player.", EditorStyles.wordWrappedMiniLabel);
@@ -265,22 +275,24 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (earlierStandard.Length == 0) return;
             showEarlierStandard = EditorGUILayout.Foldout(showEarlierStandard, "Upgrade earlier Standard replacements (" + earlierStandard.Length + ")", true);
             if (!showEarlierStandard) return;
-            foreach (var material in earlierStandard)
+            foreach (var material in earlierStandard) DrawEarlierMapping(material);
+        }
+
+        void DrawEarlierMapping(Material material)
+        {
+            var current = FallbackSuggestions.EarlierMapping(material, BridgeSettings.instance.fallbacks);
+            if (current == null) return;
+            bool particle = StandardParticles.IsSource(material);
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
-                if (!material) continue;
-                var rules = BridgeSettings.instance.fallbacks;
-                var current = rules.FirstOrDefault(r => r != null && r.material == material) ??
-                    rules.FirstOrDefault(r => r != null && !r.material && r.shader == material.shader);
-                if (current == null || !StandardLit.Supports(material, current.fallback) || !StandardLit.ValidMode(material)) continue;
-                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
-                {
-                    EditorGUILayout.LabelField(material.name, EditorStyles.boldLabel);
-                    EditorGUILayout.LabelField("This Web replacement uses the earlier property mapping. " + StandardLit.Description(material), EditorStyles.wordWrappedLabel);
-                    EditorGUILayout.LabelField("Use the Standard material's surface mode, workflow and smoothness in place of any earlier mappings for those settings.", EditorStyles.wordWrappedMiniLabel);
-                    if (!GUILayout.Button("Use Standard surface settings on Web")) continue;
-                    UseReplacement(material, FallbackSuggestions.UpgradeStandard(material, current));
-                    GUIUtility.ExitGUI();
-                }
+                EditorGUILayout.LabelField(material.name, EditorStyles.boldLabel);
+                EditorGUILayout.LabelField("This Web replacement uses the earlier property mapping. " +
+                    (particle ? StandardParticles.Description(material) : StandardLit.Description(material)), EditorStyles.wordWrappedLabel);
+                EditorGUILayout.LabelField(particle ? "Use the source particle blend, flipbook and fade settings." :
+                    "Use the Standard material's surface mode, workflow and smoothness in place of any earlier mappings for those settings.", EditorStyles.wordWrappedMiniLabel);
+                if (!GUILayout.Button(particle ? "Use particle settings on Web" : "Use Standard surface settings on Web")) return;
+                UseReplacement(material, FallbackSuggestions.UpgradeStandard(material, current));
+                GUIUtility.ExitGUI();
             }
         }
 

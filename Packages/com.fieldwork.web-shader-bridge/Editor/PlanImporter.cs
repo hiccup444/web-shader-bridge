@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace Fieldwork.WebShaderBridge.Editor
 {
-    [ScriptedImporter(4, "webshaderplan")]
+    [ScriptedImporter(5, "webshaderplan")]
     internal sealed class PlanImporter : ScriptedImporter
     {
         public override void OnImportAsset(AssetImportContext ctx)
@@ -36,7 +36,10 @@ namespace Fieldwork.WebShaderBridge.Editor
                     ctx.LogImportWarning("A reviewed asset was removed: " + key + ". Preview and Apply to refresh the Web plan.");
                     return;
                 }
+                // A parent edit can change the replacement without changing the child artifact.
                 ctx.DependsOnArtifact(AssetDatabase.GetAssetPath(source));
+                for (var material = source; material; material = material.parent)
+                    ctx.DependsOnSourceAsset(AssetDatabase.GetAssetPath(material));
                 if (string.IsNullOrEmpty(entry.shader.builtinShader)) ctx.DependsOnArtifact(AssetDatabase.GetAssetPath(target));
                 foreach (string path in inputs.Dependencies(target))
                     if (tracked.Add(path)) ctx.DependsOnSourceAsset(path);
@@ -52,7 +55,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     }
                     target = candidate;
                 }
-                var replacement = compiler.BuildMaterial(source, target, entry.properties, entry.keywords, entry.convert, entry.standardLit);
+                var replacement = compiler.BuildMaterial(source, target, entry.properties, entry.keywords, entry.convert, entry.standardLit, entry.standardParticles);
                 ctx.AddObjectToAsset("material-" + key, replacement);
                 originals.Add(source);
                 replacements.Add(replacement);
