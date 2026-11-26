@@ -2,6 +2,8 @@
 
 Tested the [UPM tarball](com.fieldwork.web-shader-bridge-0.3.0-preview.3.tgz) with SHA-256 `5f87c1585160145d0248391f51347dad8c11e379b3f5af12af889d8e7a633280`. All 97 package files match Git tree `e7091a9ca91db89d10bf2bed42d0484cb6a4c52a`. The [evidence archive](Verification.zip) includes the individual compiler results, browser readbacks, Editor tests and source checks.
 
+A fresh Unity project installed the README's Git URL at `v0.3.0-preview.3`, resolved commit `2bcb9687fdead4132688b6cd246d14bdc98d3fae` and imported the Color Cards sample.
+
 ## Projectors and camera textures
 
 A stock URP Screen Space decal rendered before the bridge was installed. The same material rendered after installation. A second scene used two projectors that shared a shader. Only the material with the broken keyword combination needed a replacement. The browser test hid the retained projector and checked that its blue pixels disappeared while the green replacement stayed visible.
