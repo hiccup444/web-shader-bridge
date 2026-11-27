@@ -108,6 +108,6 @@ result = {"editor": args.editor_version, "urp": versions[urp], "test_framework":
           "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest(),
           "target": "Win64 Edit Mode", "tests": {r.get("fullname"): r.get("result") for r in rows}}
 if args.collect_completed:
-    result["editor_shutdown"] = "The test runner reported success. The Editor was stopped during shutdown."
+    result["editor_process_exit"] = "Collected from saved results. The test runner reported code 0. Process exit was not observed."
 receipt.write_text(json.dumps(result, indent=2) + "\n")
 print(f"{args.editor_version}, URP {versions[urp]}: {len(rows)}/{len(rows)} passed")
