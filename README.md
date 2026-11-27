@@ -16,4 +16,4 @@ Check Unity materials for WebGL 2 and fix incompatible shaders in the Editor. Su
 
 Migrating transparent materials from Built-in? The preview offers **Simple Lit** for Legacy Diffuse fade and cutout materials and **Particles/Lit** for the Legacy and Mobile VertexLit Blended shaders. If an older rule made a material opaque, choose **Upgrade earlier material replacements**.
 
-[Project guide](Packages/com.fieldwork.web-shader-bridge/Documentation~/index.md) | [Tested versions and limits](Packages/com.fieldwork.web-shader-bridge/Documentation~/Compatibility.md) | [Release downloads](https://github.com/hiccup444/web-shader-bridge/releases/tag/v0.3.0-preview.7)
+[Project guide](Packages/com.fieldwork.web-shader-bridge/Documentation~/index.md) | [Tested versions and limits](Packages/com.fieldwork.web-shader-bridge/Documentation~/Compatibility.md) | [Release downloads](https://github.com/hiccup444/web-shader-bridge/releases/tag/v0.3.0-preview.7) | [MIT license](LICENSE)
