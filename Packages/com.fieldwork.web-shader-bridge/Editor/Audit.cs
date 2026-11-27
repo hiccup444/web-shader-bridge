@@ -35,6 +35,8 @@ namespace Fieldwork.WebShaderBridge.Editor
         internal readonly List<string> effectNotes = new List<string>();
         internal readonly List<UrpFinding> qualityFindings = new List<UrpFinding>();
         internal readonly HashSet<Shader> rendererOnly = new HashSet<Shader>();
+        internal readonly List<string> lighting = new List<string>();
+        internal FallbackRule selectedRule;
         internal bool selectedProjector;
         internal string selectedResult;
         internal string selectedCode;
@@ -55,6 +57,8 @@ namespace Fieldwork.WebShaderBridge.Editor
             try
             {
                 var inventory = Inventory.Collect(scenes, loose, interactive);
+                audit.lighting.AddRange(inventory.lighting);
+                audit.notes.AddRange(inventory.lighting);
                 audit.errors.AddRange(inventory.errors);
                 audit.notes.AddRange(inventory.warnings);
                 audit.notes.Add("Runtime shader names and script-created keyword combinations need a player test. Register serialized material or prefab assets under Dynamic Roots.");
@@ -452,6 +456,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                         selectedResult = selectedResult == null ? "A verified Web copy of " + source.name + " is available." :
                             selectedResult + " A verified copy of the original passes is also available.";
                     else selectedResult = "The project's Web fallback for this material is " + target.name + ".";
+                    selectedRule = rule;
                     selectedCode = code;
                     selectedFingerprint = Recipe.Hash(inputs.Fingerprint(source) + "|" + string.Join(" ", keys) + "|" + material.enableInstancing);
                     return;

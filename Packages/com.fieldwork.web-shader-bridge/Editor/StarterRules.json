@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "name": "Starter shader rules",
+  "rules": [
+    {
+      "source": "UnityChanToonShader/Tessellation/Toon_DoubleShadeWithFeather",
+      "target": "UnityChanToonShader/Toon_DoubleShadeWithFeather",
+      "note": "UTS2 DoubleShade, Built-in. Keeps the toon textures. Tessellated geometry becomes the original mesh.",
+      "properties": [
+        {
+          "from": "_MainTex",
+          "to": "_MainTex"
+        },
+        {
+          "from": "_BaseColor",
+          "to": "_BaseColor"
+        }
+      ]
+    },
+    {
+      "source": "TextMeshPro/Distance Field",
+      "target": "TextMeshPro/Mobile/Distance Field",
+      "note": "TMP Essentials. Keeps the atlas, face color, outline width and stencil. Check bevel, glow and textured outlines on the actual text.",
+      "properties": [
+        {
+          "from": "_MainTex",
+          "to": "_MainTex"
+        },
+        {
+          "from": "_FaceColor",
+          "to": "_FaceColor"
+        },
+        {
+          "from": "_OutlineWidth",
+          "to": "_OutlineWidth"
+        },
+        {
+          "from": "_OutlineColor",
+          "to": "_OutlineColor"
+        }
+      ],
+      "keywords": [
+        {
+          "operation": 1,
+          "to": "OUTLINE_ON"
+        }
+      ]
+    },
+    {
+      "source": "Toony Colors Pro 2/",
+      "target": "Toony Colors Pro 2/",
+      "sourceFile": "TCP2 Hybrid Shader 2 Outline",
+      "targetFile": "TCP2 Hybrid Shader 2",
+      "note": "TCP2 Hybrid 2. Removes the outline. Requires both matching shaders from your installation.",
+      "properties": [
+        {
+          "from": "_BaseMap",
+          "to": "_BaseMap"
+        },
+        {
+          "from": "_BaseColor",
+          "to": "_BaseColor"
+        }
+      ]
+    }
+  ]
+}

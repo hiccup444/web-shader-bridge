@@ -12,7 +12,8 @@ namespace Fieldwork.WebShaderBridge.Editor
         readonly Dictionary<Material, string> accepted = new Dictionary<Material, string>();
         List<Entry> pending = new List<Entry>();
         Material[] earlierStandard = Array.Empty<Material>();
-        bool showEarlierStandard;
+        bool showEarlierStandard, showSafe;
+        Entry[] safeEntries = Array.Empty<Entry>();
         Material choosing;
         Shader[] choices = Array.Empty<Shader>();
         bool isPreview, applied, advanced, details, showMappings;
@@ -27,18 +28,13 @@ namespace Fieldwork.WebShaderBridge.Editor
                 GUILayout.Label(inspected ? inspected.name : "Prepare your Web build", new GUIStyle(EditorStyles.boldLabel) { fontSize = 18, wordWrap = true });
                 if (!inspected) EditorGUILayout.LabelField("Check project materials and fix the ones that need a Web version.", EditorStyles.wordWrappedLabel);
                 EditorGUILayout.Space();
-                if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.WebGL)
-                {
-                    bool installed = BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.WebGL, BuildTarget.WebGL);
-                    EditorGUILayout.HelpBox(installed ? "Switch to the Web build profile to check these materials." :
-                        "Install Web Build Support for this Editor version in Unity Hub.", MessageType.Info);
-                    if (installed && GUILayout.Button("Switch to Web")) EditorUserBuildSettings.SwitchActiveBuildTargetAsync(BuildTargetGroup.WebGL, BuildTarget.WebGL);
-                }
-                else
+                DrawSetup();
+                if (EditorUserBuildSettings.activeBuildTarget == BuildTarget.WebGL && module)
                 {
                     if (!inspected)
                     {
-                        if (GUILayout.Button("Prepare for Web", GUILayout.Height(30))) Prepare();
+                        DrawFixes();
+                        if (GUILayout.Button("Preview project")) Run(true);
                         if (review != null)
                         {
                             var copies = review.recipe.entries.Count;
@@ -54,13 +50,25 @@ namespace Fieldwork.WebShaderBridge.Editor
                                 EditorGUILayout.HelpBox("Ready to build. Your Web material plan is up to date.", MessageType.Info);
                                 if (GUILayout.Button("Open Build Profiles")) EditorApplication.ExecuteMenuItem("File/Build Profiles");
                             }
-                            int risks = review.qualityFindings.Count(f => f.issues.Length != 0 || f.webIncompatible);
-                            section = GUILayout.Toolbar(section, new[] { "Materials", risks == 0 ? "Rendering settings" : "Rendering settings (" + risks + " at risk)" });
+                            int risks = review.qualityFindings.Count(f => f.issues.Length != 0 || f.webIncompatible) + review.lighting.Count + review.graphIssues.Count(i => i.blocking);
+                            section = GUILayout.Toolbar(section, new[] { "Materials", risks == 0 ? "Rendering settings" : "Rendering settings (" + risks + " to review)" });
                             EditorGUILayout.Space();
                             if (section == 0)
                             {
                                 DrawIssues();
-                                if (isPreview) DrawStandardUpgrades();
+                                if (isPreview)
+                                {
+                                    if (safeEntries.Length > 0) showSafe = EditorGUILayout.Foldout(showSafe, "Verified renderer fixes (" + safeEntries.Length + ")", true);
+                                    if (showSafe)
+                                        foreach (var item in safeEntries)
+                                        {
+                                            var material = item.material.Load<Material>();
+                                            if (!material) continue;
+                                            EditorGUILayout.LabelField(material.name);
+                                            CompareEntry(material, item.shader.Load<Shader>(), item);
+                                        }
+                                    DrawStandardUpgrades();
+                                }
                                 if (isPreview && pending.Count != 0) DrawChanges();
                                 if (review.errors.Count == 0 && pending.Count == 0 && !applied)
                                     EditorGUILayout.LabelField("No material decisions are pending.", EditorStyles.wordWrappedLabel);
@@ -89,6 +97,9 @@ namespace Fieldwork.WebShaderBridge.Editor
                     DrawProjectFindings(assetReview);
                 }
                 EditorGUILayout.Space();
+                DrawPacks();
+                ExportProblem();
+                if (!string.IsNullOrEmpty(message)) EditorGUILayout.HelpBox(message, MessageType.Info);
                 advanced = EditorGUILayout.Foldout(advanced, "Advanced options", true);
                 if (advanced)
                 {
@@ -240,7 +251,9 @@ namespace Fieldwork.WebShaderBridge.Editor
                     EditorApplication.ExecuteMenuItem("Window/Rendering/Render Pipeline Converter");
             }
             if (choices.Length == 0) return;
+            int previous = destination;
             destination = EditorGUILayout.Popup("Web replacement", destination, choices.Select(s => s.name.Replace("Universal Render Pipeline/", "")).ToArray());
+            if (previous != destination) comparison.Dispose();
             var rule = FallbackSuggestions.Suggest(material, choices[destination]);
             if (StandardParticles.IsSource(material) && (!StandardParticles.ValidMode(material) || StandardParticles.Mode(material) == 5 && !rule.standardParticles))
             {
@@ -263,6 +276,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 showMappings = EditorGUILayout.Foldout(showMappings, "Properties and keywords to copy", true);
                 if (showMappings) EditorGUILayout.LabelField(maps, EditorStyles.wordWrappedMiniLabel);
             }
+            CompareButton(material, rule);
             if (GUILayout.Button("Use " + choices[destination].name.Replace("Universal Render Pipeline/", "URP/") + " on Web"))
             {
                 rule.alwaysUseOnWeb = true;
@@ -297,6 +311,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                         return;
                     }
                     EditorGUILayout.LabelField("Switch the Web copy to Simple Lit and recalculate opacity, depth writes and blending.", EditorStyles.wordWrappedMiniLabel);
+                    CompareButton(material, FallbackSuggestions.UpgradeStandard(material, current));
                     if (!GUILayout.Button("Use Simple Lit surface settings on Web")) return;
                     UseReplacement(material, FallbackSuggestions.UpgradeStandard(material, current));
                     GUIUtility.ExitGUI();
@@ -306,6 +321,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     (particle ? StandardParticles.Description(material) : StandardLit.Description(material)), EditorStyles.wordWrappedLabel);
                 EditorGUILayout.LabelField(particle ? "Use the source particle settings for this Web replacement." :
                     "Use the Standard material's surface mode, workflow and smoothness in place of any earlier mappings for those settings.", EditorStyles.wordWrappedMiniLabel);
+                CompareButton(material, FallbackSuggestions.UpgradeStandard(material, current));
                 if (!GUILayout.Button(particle ? "Use particle settings on Web" : "Use Standard surface settings on Web")) return;
                 UseReplacement(material, FallbackSuggestions.UpgradeStandard(material, current));
                 GUIUtility.ExitGUI();
@@ -339,6 +355,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 var shader = entry.shader.Load<Shader>();
                 if (!material || !shader) continue;
                 EditorGUILayout.LabelField(material.name, (entry.convert ? "Use an edited Web copy of " : "Replace with ") + shader.name, EditorStyles.wordWrappedLabel);
+                CompareEntry(material, shader, entry);
             }
             if (pending.Count > PageSize) EditorGUILayout.LabelField("See Compiler details for all " + pending.Count + " changes.", EditorStyles.wordWrappedMiniLabel);
             using (new EditorGUI.DisabledScope(review.errors.Count != 0))

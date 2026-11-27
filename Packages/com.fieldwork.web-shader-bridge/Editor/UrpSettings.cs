@@ -184,8 +184,14 @@ namespace Fieldwork.WebShaderBridge.Editor
             return false;
         }
 
-        internal static void Apply(UrpFinding finding, int level)
+        internal static void Apply(UrpFinding finding, int level) =>
+            ApplyGroup(new[] { finding }, level, null);
+
+        internal static void ApplyGroup(IReadOnlyList<UrpFinding> findings, int level, List<string> copies, Action checkpoint = null)
         {
+            var finding = findings[0];
+            if (findings.Any(f => f.pipeline != finding.pipeline))
+                throw new ArgumentException("Select settings from a single Web pipeline.");
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.WebGL || !Levels(finding.pipeline).Contains(level))
                 throw new InvalidOperationException("The active Web quality settings changed. Prepare again.");
             var custom = Inventory.ProfileOverride("BuildProfileQualitySettings");
@@ -205,29 +211,31 @@ namespace Fieldwork.WebShaderBridge.Editor
                 groups.Add(pair.FindPropertyRelative("first").stringValue, pair.FindPropertyRelative("second"));
             }
             if (!groups.ContainsKey("WebGL") || !groups.ContainsKey("Standalone")) throw new InvalidOperationException("Unity did not expose the Web and desktop quality defaults.");
-            Object sourceRenderer = null;
-            if (finding.renderer >= 0)
+            var active = new List<UrpFinding>();
+            foreach (var item in findings)
             {
-                using var data = new SerializedObject(finding.pipeline);
-                var slots = data.FindProperty("m_RendererDataList");
-                if (slots == null || finding.renderer >= slots.arraySize) throw new InvalidOperationException("The renderer list changed. Prepare again.");
-                sourceRenderer = slots.GetArrayElementAtIndex(finding.renderer).objectReferenceValue;
-                if (!sourceRenderer || finding.feature < 0 && sourceRenderer != finding.asset)
-                    throw new InvalidOperationException("The selected renderer changed. Prepare again.");
-                if (finding.feature >= 0)
+                if (item.renderer >= 0)
                 {
-                    using var rendererData = new SerializedObject(sourceRenderer);
-                    var features = rendererData.FindProperty("m_RendererFeatures");
-                    if (features == null || finding.feature >= features.arraySize || features.GetArrayElementAtIndex(finding.feature).objectReferenceValue != finding.asset)
-                        throw new InvalidOperationException("The selected renderer feature changed. Prepare again.");
+                    using var data = new SerializedObject(item.pipeline);
+                    var slots = data.FindProperty("m_RendererDataList");
+                    if (slots == null || item.renderer >= slots.arraySize) throw new InvalidOperationException("The renderer list changed. Prepare again.");
+                    var renderer = slots.GetArrayElementAtIndex(item.renderer).objectReferenceValue;
+                    if (!renderer || item.feature < 0 && renderer != item.asset) throw new InvalidOperationException("The selected renderer changed.");
+                    if (item.feature >= 0)
+                    {
+                        using var rendererData = new SerializedObject(renderer);
+                        var features = rendererData.FindProperty("m_RendererFeatures");
+                        if (features == null || item.feature >= features.arraySize || features.GetArrayElementAtIndex(item.feature).objectReferenceValue != item.asset)
+                            throw new InvalidOperationException("The selected renderer feature changed.");
+                    }
                 }
+                using var current = new SerializedObject(item.asset);
+                var property = current.FindProperty(item.field);
+                if (property == null) throw new InvalidOperationException("The selected setting changed.");
+                if (property.propertyType == SerializedPropertyType.Boolean ? property.boolValue != (item.value != 0) : property.intValue != item.value)
+                    active.Add(item);
             }
-            using (var current = new SerializedObject(finding.asset))
-            {
-                var property = current.FindProperty(finding.field);
-                if (property == null) throw new InvalidOperationException("The selected setting changed. Prepare again.");
-                if (property.propertyType == SerializedPropertyType.Boolean ? property.boolValue == (finding.value != 0) : property.intValue == finding.value) return;
-            }
+            if (active.Count == 0) return;
             string label = existing.FindPropertyRelative("name").stringValue;
             var names = QualitySettings.names;
             string[] selection = null;
@@ -293,29 +301,35 @@ namespace Fieldwork.WebShaderBridge.Editor
             try
             {
                 var pipeline = AssetDatabase.LoadMainAssetAtPath(Copy(finding.pipeline));
-                Object edit = pipeline;
-                if (finding.renderer >= 0)
+                var renderers = new Dictionary<int, Object>();
+                foreach (var item in active)
                 {
-                    using var copy = new SerializedObject(pipeline);
-                    var slot = copy.FindProperty("m_RendererDataList").GetArrayElementAtIndex(finding.renderer);
-                    var renderer = AssetDatabase.LoadMainAssetAtPath(Copy(slot.objectReferenceValue));
-                    slot.objectReferenceValue = renderer;
-                    copy.ApplyModifiedPropertiesWithoutUndo();
-                    edit = renderer;
-                    if (finding.feature >= 0)
+                    Object edit = pipeline;
+                    if (item.renderer >= 0)
                     {
-                        using var data = new SerializedObject(renderer);
-                        edit = data.FindProperty("m_RendererFeatures").GetArrayElementAtIndex(finding.feature).objectReferenceValue;
-                        if (!edit || AssetDatabase.GetAssetPath(edit) != AssetDatabase.GetAssetPath(renderer))
-                            throw new InvalidOperationException("This feature is stored separately. Duplicate it in the Web renderer before editing it.");
+                        if (!renderers.TryGetValue(item.renderer, out var renderer))
+                        {
+                            using var copy = new SerializedObject(pipeline);
+                            var slot = copy.FindProperty("m_RendererDataList").GetArrayElementAtIndex(item.renderer);
+                            renderer = AssetDatabase.LoadMainAssetAtPath(Copy(slot.objectReferenceValue));
+                            slot.objectReferenceValue = renderer;
+                            copy.ApplyModifiedPropertiesWithoutUndo();
+                            renderers.Add(item.renderer, renderer);
+                        }
+                        edit = renderer;
+                        if (item.feature >= 0)
+                        {
+                            using var rendererData = new SerializedObject(renderer);
+                            edit = rendererData.FindProperty("m_RendererFeatures").GetArrayElementAtIndex(item.feature).objectReferenceValue;
+                            if (!edit || AssetDatabase.GetAssetPath(edit) != AssetDatabase.GetAssetPath(renderer))
+                                throw new InvalidOperationException("This feature is stored separately. Duplicate it in the Web renderer before editing it.");
+                        }
                     }
-                }
-                using (var data = new SerializedObject(edit))
-                {
-                    var field = data.FindProperty(finding.field);
+                    using var data = new SerializedObject(edit);
+                    var field = data.FindProperty(item.field);
                     if (field == null) throw new InvalidOperationException("Unity changed this setting. Prepare again.");
-                    if (field.propertyType == SerializedPropertyType.Boolean) field.boolValue = finding.value != 0;
-                    else field.intValue = finding.value;
+                    if (field.propertyType == SerializedPropertyType.Boolean) field.boolValue = item.value != 0;
+                    else field.intValue = item.value;
                     data.ApplyModifiedPropertiesWithoutUndo();
                 }
                 if (!exclusive)
@@ -351,14 +365,21 @@ namespace Fieldwork.WebShaderBridge.Editor
                 }
                 rows.GetArrayElementAtIndex(level).FindPropertyRelative("customRenderPipeline").objectReferenceValue = pipeline;
                 foreach (string path in created) AssetDatabase.SaveAssetIfDirty(AssetDatabase.GUIDFromAssetPath(path));
-                Undo.IncrementCurrentGroup();
-                undo = Undo.GetCurrentGroup();
-                Undo.RegisterCompleteObjectUndo(custom ? new Object[] { quality, custom } : new Object[] { quality }, "Update Web quality");
+                if (copies == null)
+                {
+                    Undo.IncrementCurrentGroup();
+                    undo = Undo.GetCurrentGroup();
+                    Undo.RegisterCompleteObjectUndo(custom ? new Object[] { quality, custom } : new Object[] { quality }, "Update Web quality");
+                }
+                else
+                    copies.AddRange(created);
                 settings.ApplyModifiedPropertiesWithoutUndo();
                 profile?.ApplyModifiedPropertiesWithoutUndo();
+                checkpoint?.Invoke();
                 SaveSettings();
+
                 created.Clear();
-                Undo.CollapseUndoOperations(undo);
+                if (undo >= 0) Undo.CollapseUndoOperations(undo);
             }
             catch
             {
@@ -380,7 +401,8 @@ namespace Fieldwork.WebShaderBridge.Editor
             }
             finally
             {
-                foreach (string path in created) AssetDatabase.DeleteAsset(path);
+                foreach (string path in created)
+                    if (copies == null || !copies.Contains(path)) AssetDatabase.DeleteAsset(path);
             }
         }
     }

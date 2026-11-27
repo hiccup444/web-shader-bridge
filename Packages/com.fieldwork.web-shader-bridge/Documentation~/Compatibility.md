@@ -9,6 +9,8 @@ WebGL 2 (OpenGL ES 3.0) on Unity 6. The baseline is 6000.0.65f1 on Windows x64. 
 | 6000.3.17f1 | Built-in and URP 17.3.0 | Shader galleries, URP material mapping, Web Build Profile quality overrides. [Quality checks](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.9/Releases~/0.3.0-preview.2/Verification.md) |
 | 6000.4.12f1, 6000.5.11f1, 6000.6.11f1 | URP 17.4.0, 17.5.0, 17.6.0 respectively | Eight Standard materials per Editor in Chrome and Firefox. Windows kept the originals. [Version matrix](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.9/Releases~/0.3.0-preview.7/Verification.md) |
 
+The starter rules use UnityChan Toon Shader 2.0.9 and TextMesh Pro Essentials. The Toony Colors Pro 2 Hybrid rule checks the installed shaders and property types. Its appearance still needs a test with the licensed assets.
+
 The reports identify the package version used for each run. Other checks include Addressables 2.7.6 (separate catalog), Unity UI 2.0.0 with TextMesh Pro Essentials, and the HDRP 17.0.4 setup diagnostic. [Upstream shaders tested](Real-shaders.md)
 
 ## Web effects

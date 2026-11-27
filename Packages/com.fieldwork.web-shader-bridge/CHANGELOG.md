@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0-preview.10
+
+- Added Fix all with revert, Scene view comparisons and a Web setup checklist.
+- Added scene lighting checks, downloadable problem reports and portable fallback rules.
+
 ## 0.3.0-preview.9
 
 - Shortened the setup guide, compatibility notes and test instructions.

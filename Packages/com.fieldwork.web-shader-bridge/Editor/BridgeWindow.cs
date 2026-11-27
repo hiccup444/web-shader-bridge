@@ -40,13 +40,22 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         void OnEnable()
         {
+            EditorApplication.playModeStateChanged += OnPlayMode;
+            ReadSetup();
             minSize = new Vector2(400, 350);
             BridgeSettings.instance.hideFlags &= ~HideFlags.NotEditable;
             settings = new SerializedObject(BridgeSettings.instance);
             if (inspected && EditorUserBuildSettings.activeBuildTarget == BuildTarget.WebGL) EditorApplication.delayCall += RestorePreview;
         }
 
-        void OnDisable() => EditorApplication.delayCall -= RestorePreview;
+        void OnDisable()
+        {
+            EditorApplication.playModeStateChanged -= OnPlayMode;
+            EditorApplication.delayCall -= RestorePreview;
+            comparison.Dispose();
+        }
+
+        void OnPlayMode(PlayModeStateChange _) => comparison.Dispose();
 
         void RestorePreview()
         {
@@ -129,8 +138,9 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         }
 
-        void Run(bool preview)
+        void Run(bool preview, Audit completed = null)
         {
+            comparison.Dispose();
             tiers.Clear();
             suggestions.Clear();
             pending.Clear();
@@ -142,13 +152,14 @@ namespace Fieldwork.WebShaderBridge.Editor
             unresolved = Array.Empty<Material[]>();
             try
             {
-                var audit = Audit.Run(Inventory.Scenes(), preview, true, true);
+                var audit = completed ?? Audit.Run(Inventory.Scenes(), preview, true, true);
                 unresolved = audit.unresolved.OrderBy(m => AssetDatabase.GetAssetPath(m), StringComparer.Ordinal)
                         .GroupBy(m => m.shader).OrderBy(g => g.Key ? g.Key.name : "", StringComparer.Ordinal)
                         .Select(g => g.ToArray()).ToArray();
                 report = (preview ? "Preview" : "Scan") + " - " + audit.errors.Count + " unresolved\n\n" + audit.Text;
                 var choices = preview ? WebPreparation.NeedsReview(audit, accepted) : new List<Entry>();
                 pending = choices;
+                safeEntries = audit.recipe.entries.Where(e => e.convert && audit.rendererOnly.Contains(e.shader.Load<Shader>())).ToArray();
                 earlierStandard = preview ? audit.recipe.entries.Where(e => !e.convert && !e.standardLit && !e.standardParticles && !e.legacyDiffuse)
                     .Select(e => e.material.Load<Material>())
                     .Where(m => FallbackSuggestions.EarlierMapping(m, BridgeSettings.instance.fallbacks) != null)
@@ -172,7 +183,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             EditorGUI.BeginChangeCheck();
             draw = (Draw)EditorGUILayout.Popup("Draw as", (int)draw, new[] { "Mesh or sprite", "URP decal projector", "Renderer feature pass", "Particle system" });
             if (draw == Draw.Numbered) pass = Mathf.Max(0, EditorGUILayout.IntField("Pass index", pass));
-            if (EditorGUI.EndChangeCheck()) { assetReview = null; choosing = null; report = "Preview the selected draw."; }
+            if (EditorGUI.EndChangeCheck()) { comparison.Dispose(); assetReview = null; choosing = null; report = "Preview the selected draw."; }
             EditorGUILayout.BeginHorizontal();
             if (GUILayout.Button("Preview asset")) PreviewAsset();
             if (assetReview?.selectedCode != null && GUILayout.Button("Save Web shader copy..."))
@@ -196,6 +207,9 @@ namespace Fieldwork.WebShaderBridge.Editor
                 bool surface = draw == Draw.Surface || draw == Draw.Particles;
                 if (assetReview.errors.Count == 0)
                 {
+                    if (surface) CompareButton(inspected, assetReview.selectedRule, assetReview.selectedCode);
+                    else if (assetReview.selectedCode != null || assetReview.selectedRule != null)
+                        EditorGUILayout.HelpBox("Check this draw in a scene with its renderer feature or projector.", MessageType.Info);
                     if (picked && surface && assetReview.IsUrp) DrawEarlierMapping(picked);
                     showFallback = EditorGUILayout.Foldout(showFallback, "Fallback options", true);
                     if (!showFallback) return;
@@ -209,6 +223,7 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         void PreviewAsset()
         {
+            comparison.Dispose();
             review = null;
             assetReview = null;
             unresolved = Array.Empty<Material[]>();

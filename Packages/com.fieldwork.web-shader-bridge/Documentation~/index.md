@@ -2,13 +2,15 @@
 
 ## Try one material
 
-Right-click a material, shader or Shader Graph in the Project window and choose **Web Shader Bridge > Preview for WebGL 2**. Use **Draw as** if a particle, projector or renderer feature draws it. Preview shows which properties carry over and what might look different. Choose **Use ... on Web** to accept a replacement, or **Save Web shader copy** to export a verified edit.
+Right-click a material, shader or Shader Graph in the Project window and choose **Web Shader Bridge > Preview for WebGL 2**. Use **Draw as** if a particle, projector or renderer feature draws it. Preview shows which properties carry over and what might look different. Choose **Compare in Scene view** to see both materials on the same mesh under the same lighting. Select a scene mesh using the material to preview its geometry. Camera effects, particle streams and the browser GPU still need a player test. Choose **Use ... on Web** to accept a replacement, or **Save Web shader copy** to export a verified edit.
 
 ## Prepare a project
 
 1. Install **Web Build Support** for your Editor. Switch to **Web** in **File > Build Profiles** and add your scenes.
-2. Open **Tools > Web Shader Bridge** and click **Prepare for Web**. It checks the materials used by the build and saves verified renderer-list fixes. Review shader target changes and fallbacks under **Review changes to appearance**.
+2. Open **Tools > Web Shader Bridge** and click **Fix all safe changes**. It checks the materials used by the build and applies verified renderer-list edits and missing pipeline textures required by a draw. A pipeline with a confirmed custom texture provider needs manual review. **Revert last Fix all** restores the previous plan and Web quality settings. It keeps later edits to those files and reports a conflict. Review shader target changes and fallbacks under **Review changes to appearance**.
 3. When the window says **Ready to build**, use **Build** or **Build and Run** in the Web profile.
+
+Use **Report a problem** to save a text file with the Editor version, build profile, scene paths and audit findings. Review it before attaching it to an issue.
 
 Commit `ProjectSettings/WebShaderBridge.asset` and `Assets/WebShaderBridge`. The audit log is at `Library/WebShaderBridge/audit.txt`. Under **Advanced options**, **Scan** checks originals, **Preview** tests fixes and **Apply** saves the reviewed plan. Canceling a scan leaves the saved plan intact. Apply again after removing a rule to drop its generated assets. Changes to shader inputs or keywords may need another approval.
 
@@ -22,6 +24,7 @@ Choose the Web quality level on the finding before applying a settings change. T
 | Render Objects reads Scene Color too early | Set the event to **Before Rendering Transparents** or later. |
 | DBuffer decal | Choose **Use Screen Space decals** on the affected Web quality level. |
 | Forward+ with additional light shadows | On affected Windows Chrome versions, lit objects can disappear or the player can freeze. Choose **Use Forward** or **Turn off additional light shadows**. [UUM-79248](https://issuetracker.unity.com/issues/22047), [UUM-111609](https://issuetracker.unity.com/issues/13594) |
+| Scene lighting | Bake indirect lighting for realtime GI. Check directional lightmaps in a WebGL 2 player. For a non-directional bake, change Directional Mode and regenerate lighting. [Unity Web graphics](https://docs.unity3d.com/6000.0/Documentation/Manual/webgl-graphics.html) |
 | HDR, MSAA or bloom | Check these under **Optional speedups** if the player runs slowly. |
 
 For a missing subgraph or a failed Custom Function, choose **Open Shader Graph** to inspect the graph. The project scan uses scene camera overrides and the pass selected by Full Screen Pass or Render Objects.
@@ -38,6 +41,10 @@ For a missing subgraph or a failed Custom Function, choose **Open Shader Graph**
 Use **Upgrade earlier material replacements** to review an old rule. For a project-wide migration, Unity's Render Pipeline Converter edits the source materials across platforms.
 
 ## Fallback rules
+
+Open **Shareable fallback rules** to browse starter mappings for UnityChan Toon Shader 2 tessellation, TextMesh Pro Distance Field and Toony Colors Pro 2 Hybrid outlines. Install the source and replacement shaders first. TCP2 checks the installed importer assets and property types. Review the outline or geometry change on a material before applying it.
+
+**Export shared rules** saves a JSON pack. In another project, use **Open pack** and add the rules you want. Existing shared rules and material overrides take precedence.
 
 Set **Shader** and **Fallback** for a shared rule, or **Material** and **Fallback** for an override. The material rule takes priority. Enable **Always Use On Web** if the original compiles but renders incorrectly. To test a shader's primary passes when Unity selects its authored fallback, choose **Try the original passes**.
 
@@ -64,7 +71,7 @@ Unity 6000.5.11f1 can install without `ReadonlyMaterialConverter.MaterialReferen
 
 ## Upgrade an older install
 
-If your Git dependency points to the repository root, replace its URL in `Packages/manifest.json` with the one in the [quick start](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.9/README.md#quick-start).
+If your Git dependency points to the repository root, replace its URL in `Packages/manifest.json` with the one in the [quick start](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.10/README.md#quick-start).
 
 ## Batch mode
 
@@ -80,4 +87,4 @@ Import **Color Cards** from the **Samples** tab. Open `ColorCards.unity`, add it
 
 ## Tests
 
-Install Unity Test Framework, add `com.fieldwork.web-shader-bridge` to `testables` in `Packages/manifest.json` and switch to Web. In Edit Mode, run **Fieldwork.WebShaderBridge.Editor.Tests**. [Build and browser tests](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.9/Verification~/README.md)
+Install Unity Test Framework, add `com.fieldwork.web-shader-bridge` to `testables` in `Packages/manifest.json` and switch to Web. In Edit Mode, run **Fieldwork.WebShaderBridge.Editor.Tests**. [Build and browser tests](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.10/Verification~/README.md)

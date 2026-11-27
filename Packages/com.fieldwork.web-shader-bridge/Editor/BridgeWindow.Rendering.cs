@@ -14,8 +14,15 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         void DrawProjectFindings(Audit audit)
         {
-            if (audit.errors.Any(e => e.Contains("HDRenderPipeline")) && GUILayout.Button("Open Unity's HDRP to URP guide"))
-                Application.OpenURL(UrpSettings.MigrationGuide);
+            if (audit.errors.Any(e => e.Contains("HDRenderPipeline")))
+            {
+                EditorGUILayout.HelpBox("Assign a URP pipeline for each Web quality level, then migrate the affected materials and scan again.", MessageType.Warning);
+                if (GUILayout.Button("Open Quality settings")) SettingsService.OpenProjectSettings("Project/Quality");
+                if (GUILayout.Button("Open Graphics settings")) SettingsService.OpenProjectSettings("Project/Graphics");
+                if (GUILayout.Button("Open Unity's HDRP to URP guide")) Application.OpenURL(UrpSettings.MigrationGuide);
+            }
+            if (audit.lighting.Count != 0) EditorGUILayout.LabelField("Scene lighting", EditorStyles.boldLabel);
+            foreach (string item in audit.lighting) EditorGUILayout.HelpBox(item, MessageType.Warning);
             if (!string.IsNullOrEmpty(settingMessage)) EditorGUILayout.HelpBox(settingMessage, MessageType.Warning);
             var incompatible = audit.qualityFindings.Where(f => f.webIncompatible).ToArray();
             if (incompatible.Length != 0) EditorGUILayout.LabelField("Effects unavailable on WebGL 2", EditorStyles.boldLabel);
@@ -35,7 +42,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 showOptions = EditorGUILayout.Foldout(showOptions, "Optional speedups (" + options.Length + ")", true);
                 if (showOptions) foreach (var item in options) DrawFinding(item);
             }
-            else if (incompatible.Length == 0 && risks.Length == 0 && audit.projectorSetup.Count == 0 && audit.graphIssues.Count == 0 && !inspected)
+            else if (incompatible.Length == 0 && risks.Length == 0 && audit.projectorSetup.Count == 0 && audit.graphIssues.Count == 0 && audit.lighting.Count == 0 && audit.errors.Count == 0 && !inspected)
                 EditorGUILayout.LabelField("No rendering settings need review.", EditorStyles.wordWrappedLabel);
         }
 

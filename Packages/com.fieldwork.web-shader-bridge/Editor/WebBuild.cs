@@ -33,6 +33,36 @@ namespace Fieldwork.WebShaderBridge.Editor
             Check(current);
             string text = current.recipe.Json();
             if (text != reviewed.recipe.Json()) throw new InvalidOperationException("Inputs changed. Preview again before applying.");
+            WritePlan(current.recipe);
+        }
+
+        internal static void WritePlan(Recipe recipe)
+        {
+            string previous = File.Exists(Recipe.PathName) ? File.ReadAllText(Recipe.PathName) : "";
+            try { ImportPlan(recipe); }
+            catch
+            {
+                if (previous != (File.Exists(Recipe.PathName) ? File.ReadAllText(Recipe.PathName) : ""))
+                    RestorePlan(previous);
+                throw;
+            }
+        }
+
+        internal static void RestorePlan(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                if (File.Exists(Recipe.PathName) && !AssetDatabase.DeleteAsset(Recipe.PathName))
+                    throw new IOException("Unity could not remove the generated Web plan.");
+                return;
+            }
+            Recipe.Write(Recipe.PathName, text);
+            AssetDatabase.ImportAsset(Recipe.PathName, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+        }
+
+        static void ImportPlan(Recipe recipe)
+        {
+            string text = recipe.Json();
             if (File.Exists(Recipe.PathName))
             {
                 string old = File.ReadAllText(Recipe.PathName);
@@ -40,10 +70,10 @@ namespace Fieldwork.WebShaderBridge.Editor
                     throw new IOException("The plan path is occupied by another file: " + Recipe.PathName);
                 if (old != text) Recipe.Write(Recipe.PathName, text);
             }
-            else if (current.recipe.entries.Count > 0) Recipe.Write(Recipe.PathName, text);
+            else if (recipe.entries.Count > 0) Recipe.Write(Recipe.PathName, text);
             if (File.Exists(Recipe.PathName))
                 AssetDatabase.ImportAsset(Recipe.PathName, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
-            ValidateTable(current.recipe);
+            ValidateTable(recipe);
         }
 
         internal static Audit Verify(string[] scenes)

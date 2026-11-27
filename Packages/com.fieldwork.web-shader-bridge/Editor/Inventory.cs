@@ -237,7 +237,9 @@ namespace Fieldwork.WebShaderBridge.Editor
                     }
         }
 
-        internal void CollectSceneCameras(string path)
+        internal readonly List<string> lighting = new List<string>();
+
+        internal void CollectSceneCameras(string path, bool lightingOnly = false)
         {
             if (!AssetDatabase.LoadAssetAtPath<SceneAsset>(path)) return;
             var scene = SceneManager.GetSceneByPath(path);
@@ -245,6 +247,14 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (preview) scene = EditorSceneManager.OpenPreviewScene(path);
             try
             {
+                var light = Lightmapping.GetLightingSettingsForScene(scene) ?? Lightmapping.lightingSettingsDefaults;
+                if (light)
+                {
+                    if (light.realtimeGI) lighting.Add(path + ": Realtime GI is enabled. Bake indirect lighting for WebGL 2.");
+                    if (light.bakedGI && light.directionalityMode == LightmapsMode.CombinedDirectional)
+                        lighting.Add(path + ": Directional lightmaps are selected. Check the bake in a Web player. For a non-directional bake, change Directional Mode and regenerate lighting.");
+                }
+                if (lightingOnly) return;
                 var roots = scene.GetRootGameObjects();
                 var cameras = new List<(int mask, int renderer, GraphCamera input)>();
                 foreach (var cam in roots.SelectMany(r => r.GetComponentsInChildren<Camera>(false)).Where(c => c.enabled))
@@ -504,13 +514,14 @@ namespace Fieldwork.WebShaderBridge.Editor
                         foreach (string owner in owners) result.Record(path, owner + " (" + root.Key + ")", true);
                 }
             }
-            if (multipleRenderers || result.featurePasses.Count > 0 || result.urp)
+            bool scanDraws = multipleRenderers || result.featurePasses.Count > 0 || result.urp;
+            foreach (string scene in result.used.Where(p => p.EndsWith(".unity", StringComparison.OrdinalIgnoreCase)))
             {
-                foreach (string scene in result.used.Where(p => p.EndsWith(".unity", StringComparison.OrdinalIgnoreCase)))
-                {
-                    if (interactive && EditorUtility.DisplayCancelableProgressBar("Web Shader Bridge", "Checking cameras in " + scene, 0f)) throw new OperationCanceledException();
-                    result.CollectSceneCameras(scene);
-                }
+                if (interactive && EditorUtility.DisplayCancelableProgressBar("Web Shader Bridge", "Checking " + scene, 0f)) throw new OperationCanceledException();
+                result.CollectSceneCameras(scene, !scanDraws);
+            }
+            if (scanDraws)
+            {
                 var scanned = new HashSet<string>(StringComparer.Ordinal);
                 while (result.referencedPrefabs.Count > 0)
                 {
