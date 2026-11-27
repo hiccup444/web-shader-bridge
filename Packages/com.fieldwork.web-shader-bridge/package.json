@@ -2,6 +2,10 @@
   "name": "com.fieldwork.web-shader-bridge",
   "version": "0.3.0-preview.7",
   "displayName": "Web Shader Bridge",
+  "license": "MIT",
+  "author": {
+    "name": "hiccup444"
+  },
   "description": "Audit WebGL 2 shader variants and apply reviewed material substitutions in Web players.",
   "unity": "6000.0",
   "unityRelease": "65f1",
