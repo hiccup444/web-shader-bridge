@@ -42,8 +42,8 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (IsVertexLit(source))
             {
                 string lighting = "Keeps alpha blending, two-sided rendering and textured emission. URP shades these particles per pixel.";
-                string fog = source.shader.name == "Mobile/Particles/VertexLit Blended" ? " and its black fog" : "";
-                return lighting + " Use a custom particle shader if the effect relies on the original output alpha" + fog + "." + TextureWarning(source);
+                string fog = source.shader.name == "Mobile/Particles/VertexLit Blended" ? " Check the fog color in your Web player." : "";
+                return lighting + " Use a custom particle shader if compositing needs the original output alpha." + fog + TextureWarning(source);
             }
             string text = Modes[(int)source.GetFloat("_Mode")] + " particles.";
             if (source.GetFloat("_FlipbookMode") != 0) text += " Keeps flipbook blending.";
