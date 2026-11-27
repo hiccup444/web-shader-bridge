@@ -109,6 +109,15 @@ The first run writes `particles.json` and `particle-states.tsv`. The original sh
 
 ## Legacy particle shaders
 
+To measure the two VertexLit Blended shaders, run the same particle scene in two empty Unity 6000.0.65f1 projects.
+
+```text
+python particle-scenes.py --editor <Unity.exe> --pipeline builtin --project <empty-builtin-directory>
+python particle-scenes.py --editor <Unity.exe> --pipeline urp --package <release.tgz> --project <empty-urp-directory>
+```
+
+The Built-in player uses the original materials. The URP player uses the suggested replacements and an independently configured Particles/Lit material. Both run in Chrome and Firefox. Each project writes its center-pixel RGBA measurements to `particle-scenes.json` and its Chrome frames to `frame-*.png`.
+
 Use a particle comparison project as input. Download the Built-in shaders zip for Unity 6000.0.65f1 and give the runner a short empty directory. [Unity shader source archive](https://download.unity3d.com/download_unity/a18e2220bd50/builtin_shaders-6000.0.65f1.zip)
 
 ```text
