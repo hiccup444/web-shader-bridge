@@ -2,7 +2,7 @@
 
 ## Legacy and Mobile VertexLit Blended particles
 
-The suggested URP replacements change destination alpha and how a small point light falls across a particle. Mobile fog took the scene color in both pipelines on the tested Web players. Use a custom fallback if the effect needs the original alpha or lighting.
+Both URP replacements write more alpha into a render texture and light a coarse mesh differently near a small point light. Mobile particles used the scene fog color in both pipelines. Use a custom fallback if compositing or lighting depends on the original behavior.
 
 | Center pixel, 8-bit channels | Built-in Legacy | Built-in Mobile | URP replacement for either |
 | --- | ---: | ---: | ---: |
@@ -13,16 +13,10 @@ The suggested URP replacements change destination alpha and how a small point li
 | Red with the point light on, four-vertex quad | 0 | 0 | 128 |
 | Red with the same light and a 16-by-16 grid | 47 | 47 | 128 |
 
-Both WebGL 2 players used Unity 6000.0.65f1 on Windows. One clean project drew the original shaders in Built-in without the bridge. A second installed the preview.8 tarball with URP 17.0.4, accepted the two suggested Web replacements and drew an independently configured stock Particles/Lit material as a control. Chrome 158.0.8127.37 and Firefox 161.0 agreed on every center sample.
+Unity 6000.0.65f1 on Windows. One project rendered the Built-in shaders. A second used the approved replacements and a stock URP 17.0.4 Particles/Lit reference. The point light reached the middle of the particle but missed its corners.
 
-The scene draws one mesh particle into an RGBA render texture. An orthographic camera keeps the particle the same size near and far. The point light reaches the middle of the quad but none of its four corners. Subdividing the quad gives the original vertex shaders a lit center vertex. The URP renderer uses per-pixel additional lights.
+Chrome 158.0.8127.37 matched all 12 replacement frames to their references in every RGBA channel. Firefox 161.0 agreed on all 32 center samples. All 19 Editor material checks passed.
 
-Chrome captured 13 Built-in and 19 URP frames at 64 by 64 pixels. Across the 12 replacement-to-reference comparisons, the largest difference anywhere in RGBA was zero. Firefox checked the same 32 center samples. The archive includes all 32 Chrome PNGs, frame checksums, browser logs, per-browser results and the 19 passing Editor material checks.
+[Run the tests](../../Verification~/README.md#legacy-particle-shaders) | [Tarball and test data](https://github.com/hiccup444/web-shader-bridge/releases/tag/v0.3.0-preview.8) | [Earlier Unity version checks](../0.3.0-preview.7/Verification.md)
 
-## Package and earlier runs
-
-The tarball contains 104 files. SHA-256 is `a7595f1bf14137e055761028886d26374823c4114bc56fb510f7b51d6f560b13`. The Git install receipt in the evidence archive records the resolved tag, package contents and Color Cards sample import.
-
-The [preview.7 report](../0.3.0-preview.7/Verification.md) covers later Unity 6 Editors and Windows players. The [preview.4 report](../0.3.0-preview.4/Verification.md) covers the broader compiler and build matrix. Those runs used their respective release tarballs.
-
-[Run the scene tests](../../Verification~/README.md#legacy-particle-shaders) | [Download the tarball and evidence](https://github.com/hiccup444/web-shader-bridge/releases/tag/v0.3.0-preview.8)
+Tarball SHA-256 `a7595f1bf14137e055761028886d26374823c4114bc56fb510f7b51d6f560b13`
