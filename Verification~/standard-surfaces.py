@@ -1,6 +1,7 @@
 import argparse
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -72,6 +73,7 @@ shutil.copy2(fixtures / "Review~/Editor/ReviewProject.cs", code / "Editor")
 
 def run(*command):
     subprocess.run(command, cwd=project, check=True, timeout=args.timeout,
+                   env={**os.environ, "BEE_BUILD_THREADS": str(args.workers)},
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 def unity(method, target="WebGL"):

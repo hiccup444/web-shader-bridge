@@ -77,6 +77,8 @@ For an Editor-only check of the stock URP inspectors, run the targeted material 
 On a shared workstation, run the two material fixtures one at a time. Both accept `--workers 1` to reduce Unity job and import workers and `--timeout <seconds>` for a longer run.
 After the mapping tests pass, add `--from-mapping` to the material player command and use the same project directory. Unity can reuse its imported assets.
 
+Use `--workers 1` on a shared workstation. It limits Unity import workers and the Bee build jobs for that run. Add `--timeout 10800` to allow up to three hours for each step.
+
 ```text
 python standard-mapping.py --editor <Unity.exe> --editor-version <exact-version> --package <release.tgz> --project <empty-project>
 ```

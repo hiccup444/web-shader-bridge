@@ -1,6 +1,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -76,7 +77,8 @@ if not args.collect_completed:
                     "-job-worker-count", str(args.workers), "-desiredWorkerCount", str(args.workers),
                     "-runTests", "-testPlatform", "EditMode",
                     "-testFilter", ";".join(suite + method for method in methods),
-                    "-testResults", xml, "-logFile", log], check=True, timeout=args.timeout)
+                    "-testResults", xml, "-logFile", log], check=True, timeout=args.timeout,
+                   env={**os.environ, "BEE_BUILD_THREADS": str(args.workers)})
 run_log = log.read_text(errors="replace")
 tests = ET.parse(xml).getroot()
 if args.collect_completed:
