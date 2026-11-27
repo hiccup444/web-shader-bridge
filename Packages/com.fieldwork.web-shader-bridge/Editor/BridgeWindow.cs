@@ -17,6 +17,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         [SerializeField] Draw draw;
         int? SelectedPass => draw == Draw.Numbered ? pass : (int?)null;
         [SerializeField] int pass;
+        [SerializeField] string lastReview = "";
         string report = "";
         bool rules;
         bool showFallback;
@@ -41,6 +42,10 @@ namespace Fieldwork.WebShaderBridge.Editor
         void OnEnable()
         {
             EditorApplication.playModeStateChanged += OnPlayMode;
+            PreparationAssetChanges.Changed += InvalidatePreparation;
+            EditorBuildSettings.sceneListChanged += InvalidatePreparation;
+            Undo.postprocessModifications += Edited;
+            UnityEditor.SceneManagement.EditorSceneManager.sceneDirtied += SceneEdited;
             ReadSetup();
             minSize = new Vector2(400, 350);
             BridgeSettings.instance.hideFlags &= ~HideFlags.NotEditable;
@@ -52,6 +57,10 @@ namespace Fieldwork.WebShaderBridge.Editor
         {
             EditorApplication.playModeStateChanged -= OnPlayMode;
             EditorApplication.delayCall -= RestorePreview;
+            PreparationAssetChanges.Changed -= InvalidatePreparation;
+            EditorBuildSettings.sceneListChanged -= InvalidatePreparation;
+            Undo.postprocessModifications -= Edited;
+            UnityEditor.SceneManagement.EditorSceneManager.sceneDirtied -= SceneEdited;
             comparison.Dispose();
         }
 
@@ -82,6 +91,10 @@ namespace Fieldwork.WebShaderBridge.Editor
                     if (inspected) PreviewAsset(); else Run(true);
                     break;
                 }
+            if (displayed != null && displayed.webRendererOptions.Count != 0)
+                EditorGUILayout.LabelField("Web-only shader copies can bypass desktop import limits. Check the result on the target device.", EditorStyles.wordWrappedMiniLabel);
+            if (displayed != null && displayed.integerOptions.Count != 0)
+                EditorGUILayout.LabelField("These changes can change lighting or remove an effect that reads an integer texture.", EditorStyles.wordWrappedMiniLabel);
             if (displayed != null && displayed.webRendererOptions.Count > 1 &&
                 GUILayout.Button("Try WebGL-only copies for all " + displayed.webRendererOptions.Count + " affected shaders"))
             {
@@ -138,9 +151,10 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         }
 
-        void Run(bool preview, Audit completed = null)
+        internal void Run(bool preview, Audit completed = null)
         {
             comparison.Dispose();
+            stale = false;
             tiers.Clear();
             suggestions.Clear();
             pending.Clear();
@@ -156,9 +170,13 @@ namespace Fieldwork.WebShaderBridge.Editor
                 unresolved = audit.unresolved.OrderBy(m => AssetDatabase.GetAssetPath(m), StringComparer.Ordinal)
                         .GroupBy(m => m.shader).OrderBy(g => g.Key ? g.Key.name : "", StringComparer.Ordinal)
                         .Select(g => g.ToArray()).ToArray();
+                FilterMaterials();
+                approvalPage = 0;
                 report = (preview ? "Preview" : "Scan") + " - " + audit.errors.Count + " unresolved\n\n" + audit.Text;
                 var choices = preview ? WebPreparation.NeedsReview(audit, accepted) : new List<Entry>();
                 pending = choices;
+                GroupChanges();
+                counts = WebPreparation.Counts(audit, pending);
                 safeEntries = audit.recipe.entries.Where(e => e.convert && audit.rendererOnly.Contains(e.shader.Load<Shader>())).ToArray();
                 earlierStandard = preview ? audit.recipe.entries.Where(e => !e.convert && !e.standardLit && !e.standardParticles && !e.legacyDiffuse)
                     .Select(e => e.material.Load<Material>())
@@ -166,9 +184,11 @@ namespace Fieldwork.WebShaderBridge.Editor
                     .ToArray() : Array.Empty<Material>();
                 isPreview = preview;
                 review = audit;
+                CaptureInputs();
+                lastReview = "Last check at " + DateTime.Now.ToString("g") + ": " + counts.original + " compatible, " + counts.copies + " Web copies, " + counts.review + " to review";
             }
             catch (OperationCanceledException) { report = "Scan canceled. The approved plan is still active."; }
-            catch (Exception ex) { report = ex.ToString(); }
+            catch (Exception ex) { report = ex.ToString(); ShowError(ex); }
         }
 
         void DrawAsset()
@@ -197,7 +217,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                         EditorGUIUtility.PingObject(shader);
                         report = "Saved and verified " + path + "\n\n" + assetReview.Text;
                     }
-                    catch (Exception ex) { report = ex.Message; }
+                    catch (Exception ex) { report = ex.ToString(); ShowError(ex); }
             }
             if (GUILayout.Button("Preview project")) Run(true);
             EditorGUILayout.EndHorizontal();
@@ -229,11 +249,11 @@ namespace Fieldwork.WebShaderBridge.Editor
             unresolved = Array.Empty<Material[]>();
             try
             {
-                assetReview = Audit.PreviewAsset(inspected, SelectedPass, true, draw == Draw.Projector);
+                assetReview = Audit.PreviewAsset(inspected, SelectedPass, true, draw == Draw.Projector, draw == Draw.Particles);
                 report = assetReview.Text;
             }
             catch (OperationCanceledException) { report = "Shader preview canceled."; }
-            catch (Exception ex) { report = ex.Message; }
+            catch (Exception ex) { report = ex.ToString(); ShowError(ex); }
         }
 
         void OpenRule(Shader shader, Material material)
@@ -255,6 +275,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             var list = settings.FindProperty("fallbacks");
             list.isExpanded = true;
             list.GetArrayElementAtIndex(index).isExpanded = true;
+            if (Event.current != null) GUIUtility.ExitGUI();
         }
     }
 }

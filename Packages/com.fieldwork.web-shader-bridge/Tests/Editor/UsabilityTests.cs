@@ -34,6 +34,48 @@ namespace Fieldwork.WebShaderBridge.Tests
         }
 
         [Test]
+        public void ImportingAnEditedShaderInvalidatesTheWindow()
+        {
+            var window = ScriptableObject.CreateInstance<BridgeWindow>();
+            try
+            {
+                string path = directory + "/Readiness.shader";
+                File.WriteAllText(path, "Shader \"Hidden/WebReadiness\" { SubShader { Pass {} } }");
+                AssetDatabase.ImportAsset(path);
+                window.Run(true, new Audit());
+                window.MarkPrepared();
+                Assert.IsTrue(window.ReadyToBuild);
+                File.AppendAllText(path, "\n// Material input changed.\n");
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+                Assert.IsFalse(window.ReadyToBuild);
+            }
+            finally { Object.DestroyImmediate(window); }
+        }
+
+        [Test]
+        public void BlockedWebCopyIsCountedOnce()
+        {
+            var audit = new Audit();
+            var shader = Shader.Find("Unlit/Color");
+            var blocked = new Material(shader);
+            var original = new Material(shader);
+            AssetDatabase.CreateAsset(blocked, directory + "/Blocked.mat");
+            AssetDatabase.CreateAsset(original, directory + "/Original.mat");
+            audit.buildMaterials.UnionWith(new[] {blocked, original});
+            audit.unresolved.Add(blocked);
+            var entry = new Entry { material = AssetKey.Of(blocked), shader = AssetKey.Of(shader) };
+            audit.recipe.entries.Add(entry);
+            Assert.AreEqual((1, 0, 1), WebPreparation.Counts(audit, audit.recipe.entries));
+        }
+
+        [Test]
+        public void UnreadableRulePackExplainsTheFileType()
+        {
+            var error = Assert.Throws<InvalidDataException>(() => RulePacks.Read("{malformed"));
+            StringAssert.Contains("rule pack", error.Message);
+        }
+
+        [Test]
         public void LongInstallPathRequiresAMissingFile()
         {
             string root = @"C:\Unity";
@@ -52,6 +94,11 @@ namespace Fieldwork.WebShaderBridge.Tests
             Assert.IsTrue(AssetDatabase.TryGetGUIDAndLocalFileIdentifier(settings, out string guid, out long id));
             string package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(WebBuild).Assembly).resolvedPath;
             var sample = File.ReadAllText(Path.Combine(package, "Samples~/Color Cards/ColorCards.unity"));
+            File.WriteAllText(path, sample);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            var unbaked = new Inventory();
+            unbaked.CollectSceneCameras(path, true);
+            Assert.IsFalse(unbaked.lighting.Any(n => n.Contains("Directional lightmaps")), "Unity's default lighting resource is not a bake.");
             File.WriteAllText(path, sample.Replace("m_LightingSettings: {fileID: 0}",
                 "m_LightingSettings: {fileID: " + id + ", guid: " + guid + ", type: 2}"));
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
@@ -112,6 +159,16 @@ namespace Fieldwork.WebShaderBridge.Tests
                     before = File.ReadAllText(Recipe.PathName);
                     Assert.IsTrue(AssetDatabase.DeleteAsset(removedPath));
                 }
+                bool asked = false;
+                Assert.Throws<OperationCanceledException>(() => WebFixes.Apply(() => audit, out _, confirm: summary =>
+                {
+                    asked = true;
+                    StringAssert.Contains("Material plan changes:", summary);
+                    return false;
+                }));
+                Assert.IsTrue(asked);
+                Assert.AreEqual(before, File.Exists(Recipe.PathName) ? File.ReadAllText(Recipe.PathName) : "");
+                Assert.AreEqual(previousJournal, File.Exists(Journal) ? File.ReadAllText(Journal) : null);
                 WebFixes.Apply(() => audit, out _);
                 string saved = File.ReadAllText(Recipe.PathName);
                 var entries = JsonUtility.FromJson<Recipe>(saved).entries;

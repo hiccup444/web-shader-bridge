@@ -247,11 +247,14 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (preview) scene = EditorSceneManager.OpenPreviewScene(path);
             try
             {
-                var light = Lightmapping.GetLightingSettingsForScene(scene) ?? Lightmapping.lightingSettingsDefaults;
+                var assigned = Lightmapping.GetLightingSettingsForScene(scene);
+                var light = assigned ? assigned : Lightmapping.lightingSettingsDefaults;
                 if (light)
                 {
                     if (light.realtimeGI) lighting.Add(path + ": Realtime GI is enabled. Bake indirect lighting for WebGL 2.");
-                    if (light.bakedGI && light.directionalityMode == LightmapsMode.CombinedDirectional)
+                    if (light.bakedGI && light.directionalityMode == LightmapsMode.CombinedDirectional &&
+                        (assigned && IsProjectAsset(AssetDatabase.GetAssetPath(assigned)) ||
+                         IsProjectAsset(AssetDatabase.GetAssetPath(Lightmapping.GetLightingDataAssetForScene(scene)) ?? "")))
                         lighting.Add(path + ": Directional lightmaps are selected. Check the bake in a Web player. For a non-directional bake, change Directional Mode and regenerate lighting.");
                 }
                 if (lightingOnly) return;

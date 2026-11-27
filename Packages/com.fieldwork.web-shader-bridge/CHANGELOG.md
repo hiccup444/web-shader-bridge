@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0-preview.11
+
+- Prepare for Web shows proposed edits before saving. The dashboard groups materials by shader and lets you review each appearance change.
+- Changes to build inputs clear build readiness. Rendering risks and failed checks appear beside the build action.
+- Particle previews identify the vertex streams needed for stock URP flipbooks and normal maps.
+
 ## 0.3.0-preview.10
 
 - Added Fix all with revert, Scene view comparisons and a Web setup checklist.

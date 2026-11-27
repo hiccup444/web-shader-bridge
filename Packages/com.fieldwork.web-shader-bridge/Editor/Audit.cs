@@ -15,6 +15,9 @@ namespace Fieldwork.WebShaderBridge.Editor
         public readonly List<string> errors = new List<string>();
         public readonly List<string> notes = new List<string>();
         public readonly List<string> rows = new List<string>();
+        internal IEnumerable<string> SourcesFor(Material material) =>
+            context != null && context.paths.TryGetValue(AssetDatabase.GetAssetPath(material), out var owners) ? owners : Enumerable.Empty<string>();
+
         internal bool IsUrp => urp;
         internal bool ProjectorDraw(Material material) => context != null && context.projectors.ContainsKey(material);
         internal bool ParticleDraw(Material material) => context != null && context.particles.Contains(material);
@@ -41,6 +44,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         internal string selectedResult;
         internal string selectedCode;
         internal string selectedFingerprint;
+        internal string particlePreview;
         internal readonly HashSet<(Shader shader, string texture)> integerOptions = new HashSet<(Shader, string)>();
         internal readonly HashSet<Shader> unclusteredOptions = new HashSet<Shader>();
         internal readonly HashSet<Shader> webRendererOptions = new HashSet<Shader>();
@@ -51,7 +55,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         public string Text => string.Join("\n\n", errors.Select(x => "ERROR  " + x)
             .Concat(notes.Select(x => "NOTE  " + x)).Concat(rows));
 
-        public static Audit Run(string[] scenes, bool preview, bool loose, bool interactive = false)
+        public static Audit Run(string[] scenes, bool preview, bool loose, bool interactive = false, bool writeReport = true)
         {
             var audit = new Audit();
             try
@@ -63,8 +67,11 @@ namespace Fieldwork.WebShaderBridge.Editor
                 audit.notes.AddRange(inventory.warnings);
                 audit.notes.Add("Runtime shader names and script-created keyword combinations need a player test. Register serialized material or prefab assets under Dynamic Roots.");
                 if (audit.errors.Count == 0) audit.Inspect(inventory, preview, interactive);
-                Directory.CreateDirectory("Library/WebShaderBridge");
-                Recipe.Write("Library/WebShaderBridge/audit.txt", audit.Text);
+                if (writeReport)
+                {
+                    Directory.CreateDirectory("Library/WebShaderBridge");
+                    Recipe.Write("Library/WebShaderBridge/audit.txt", audit.Text);
+                }
                 return audit;
             }
             finally
@@ -88,9 +95,11 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (EditorUtility.DisplayCancelableProgressBar("Web Shader Bridge", label, amount)) throw new OperationCanceledException();
         }
 
-        internal static Audit PreviewAsset(Object asset, int? pass = null, bool interactive = false, bool projector = false)
+        internal static Audit PreviewAsset(Object asset, int? pass = null, bool interactive = false, bool projector = false, bool particles = false)
         {
             var audit = new Audit();
+            if (particles && !projector && !pass.HasValue)
+                audit.particlePreview = "This checks the material. Check Custom Vertex Streams on the Particle System Renderer.";
             var environment = Inventory.Environment(out var pipelines);
             audit.errors.AddRange(environment.errors);
             if (audit.errors.Count != 0) return audit;
@@ -383,7 +392,11 @@ namespace Fieldwork.WebShaderBridge.Editor
                         Uses(source).kept.AddRange(MaterialVariants(source, keys, material.enableInstancing));
                         PreserveFallbacks(authoredFallbacks);
                     }
-                    if (!recordPlan) selectedResult = "The original shader " + source.name + (selectedProjector ? " has a Web projector pass." : " can run on Web.");
+                    if (!recordPlan)
+                    {
+                        selectedResult = "The original shader " + source.name + (selectedProjector ? " has a Web projector pass." : " can run on Web.");
+                        DescribeParticleStreams(source, keys);
+                    }
                     rows.Add("Original: " + label + "\n" + source.name + " [" + string.Join(" ", keys) + "]");
                     if (authoredFallback.Length != 0)
                         rows[rows.Count - 1] += "\nUnity selects the shader's declared fallback " + authoredFallback + " for Web.";
@@ -456,6 +469,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                         selectedResult = selectedResult == null ? "A verified Web copy of " + source.name + " is available." :
                             selectedResult + " A verified copy of the original passes is also available.";
                     else selectedResult = "The project's Web fallback for this material is " + target.name + ".";
+                    DescribeParticleStreams(rule != null ? rule.fallback : source, targetKeys);
                     selectedRule = rule;
                     selectedCode = code;
                     selectedFingerprint = Recipe.Hash(inputs.Fingerprint(source) + "|" + string.Join(" ", keys) + "|" + material.enableInstancing);
@@ -489,6 +503,15 @@ namespace Fieldwork.WebShaderBridge.Editor
                 });
             }
             finally { Object.DestroyImmediate(replacement); }
+        }
+
+        void DescribeParticleStreams(Shader shader, string[] keywords)
+        {
+            if (particlePreview == null || !StandardParticles.StockTarget(AssetDatabase.GetAssetPath(shader))) return;
+            if (keywords.Contains("_FLIPBOOKBLENDING_ON"))
+                particlePreview += " Flipbook blending uses UV2 and AnimBlend for CPU particles.";
+            if (keywords.Contains("_NORMALMAP"))
+                particlePreview += " Normal mapping uses Normal and Tangent.";
         }
 
         void PreserveFallbacks(IEnumerable<string> selected)

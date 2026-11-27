@@ -59,7 +59,6 @@ namespace Fieldwork.WebShaderBridge.Editor
                 view = SceneView.lastActiveSceneView ? SceneView.lastActiveSceneView : EditorWindow.GetWindow<SceneView>();
                 SceneView.duringSceneGui += Draw;
                 EditorApplication.update += CheckView;
-                Selection.selectionChanged += Dispose;
                 view.Focus();
                 view.Repaint();
             }
@@ -130,7 +129,6 @@ namespace Fieldwork.WebShaderBridge.Editor
         {
             SceneView.duringSceneGui -= Draw;
             EditorApplication.update -= CheckView;
-            Selection.selectionChanged -= Dispose;
             if (original) Object.DestroyImmediate(original);
             if (replacement) Object.DestroyImmediate(replacement);
             if (view) view.Repaint();

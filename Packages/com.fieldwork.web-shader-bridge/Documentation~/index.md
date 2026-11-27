@@ -7,12 +7,12 @@ Right-click a material, shader or Shader Graph in the Project window and choose 
 ## Prepare a project
 
 1. Install **Web Build Support** for your Editor. Switch to **Web** in **File > Build Profiles** and add your scenes.
-2. Open **Tools > Web Shader Bridge** and click **Fix all safe changes**. It checks the materials used by the build and applies verified renderer-list edits and missing pipeline textures required by a draw. A pipeline with a confirmed custom texture provider needs manual review. **Revert last Fix all** restores the previous plan and Web quality settings. It keeps later edits to those files and reports a conflict. Review shader target changes and fallbacks under **Review changes to appearance**.
-3. When the window says **Ready to build**, use **Build** or **Build and Run** in the Web profile.
+2. Open **Tools > Web Shader Bridge** and click **Prepare for Web**. It checks the materials used by the build. Review the proposed plan and camera texture edits, then choose **Apply changes**. A pipeline with a confirmed custom texture provider needs manual review. **Revert last preparation** restores the previous plan and Web quality settings. It keeps later edits to those files and reports a conflict. Expand the shader under **Review changes to appearance** to compare and approve materials. Group approval covers the materials on the displayed page.
+3. Choose **Build and Run Web**. If you edit materials, scenes or build settings, prepare the project again.
 
-Use **Report a problem** to save a text file with the Editor version, build profile, scene paths and audit findings. Review it before attaching it to an issue.
+Under **Advanced options**, use **Report a problem** to save a text file with the Editor version, build profile, scene paths and audit findings. Review it before attaching it to an issue.
 
-Commit `ProjectSettings/WebShaderBridge.asset` and `Assets/WebShaderBridge`. The audit log is at `Library/WebShaderBridge/audit.txt`. Under **Advanced options**, **Scan** checks originals, **Preview** tests fixes and **Apply** saves the reviewed plan. Canceling a scan leaves the saved plan intact. Apply again after removing a rule to drop its generated assets. Changes to shader inputs or keywords may need another approval.
+Commit `ProjectSettings/WebShaderBridge.asset` and `Assets/WebShaderBridge`. **Scan** and **Preview** write the audit log to `Library/WebShaderBridge/audit.txt`. Under **Advanced options**, **Scan** checks originals, **Preview** tests fixes and **Apply** saves the reviewed plan. Canceling a scan leaves the saved plan intact. Apply again after removing a rule to drop its generated assets. Changes to shader inputs or keywords may need another approval.
 
 ## URP settings
 
@@ -42,7 +42,7 @@ Use **Upgrade earlier material replacements** to review an old rule. For a proje
 
 ## Fallback rules
 
-Open **Shareable fallback rules** to browse starter mappings for UnityChan Toon Shader 2 tessellation, TextMesh Pro Distance Field and Toony Colors Pro 2 Hybrid outlines. Install the source and replacement shaders first. TCP2 checks the installed importer assets and property types. Review the outline or geometry change on a material before applying it.
+Under **Advanced options**, open **Shareable fallback rules** to browse starter mappings for UnityChan Toon Shader 2 tessellation, TextMesh Pro Distance Field and Toony Colors Pro 2 Hybrid outlines. Install the source and replacement shaders first. TCP2 checks the installed importer assets and property types. Review the outline or geometry change on a material before applying it.
 
 **Export shared rules** saves a JSON pack. In another project, use **Open pack** and add the rules you want. Existing shared rules and material overrides take precedence.
 
@@ -63,15 +63,21 @@ A candidate can change a renderer list, a shader target or an old URP tag. If Pr
 | Runtime shaders | Direct shader references retain their original build variants. Register representative materials for string-based loads and script-created materials. Add runtime keyword combinations to a preloaded Shader Variant Collection. |
 | Addressables and AssetBundles | Separately built groups, catalogs and bundles need their own Web materials. Test loading the built content by address. |
 
-Substitutions update shared material instances before the first scene's `Awake`. The player holds those assets for its lifetime. Scripts in another `BeforeSceneLoad` callback have no guaranteed order relative to the bridge.
+Substitutions update shared material instances before the first scene's `Awake`. The player holds those assets for its lifetime. Property remaps copy values at startup. If gameplay later writes a property such as `_MainTex`, the replacement must support that name or the script must write its mapped property, such as `_BaseMap`. Test animated properties in the player. Scripts in another `BeforeSceneLoad` callback have no guaranteed order relative to the bridge.
 
 ## Windows reports a missing SRP Core source file
 
 Unity 6000.5.11f1 can install without `ReadonlyMaterialConverter.MaterialReferenceChanger.cs` when its full path reaches 260 characters. Reinstall the Editor and Web Build Support under a short path such as `C:\Unity`, then open the project with that Editor.
 
+## Switch profiles or remove the package
+
+The project has one active Web material plan. Prepare again after switching Web profiles with different scenes or quality settings.
+
+Before removing the package, revert the last preparation if you want the previous Web settings back. For earlier quality repairs, restore the Web quality assignments from version control or choose their original pipelines in Quality settings and the affected Build Profile. Remove the generated material plan. Remove Web pipeline copies once their assignments and other project references have been cleared. Keep the rules file if you plan to reinstall.
+
 ## Upgrade an older install
 
-If your Git dependency points to the repository root, replace its URL in `Packages/manifest.json` with the one in the [quick start](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.10/README.md#quick-start).
+If your Git dependency points to the repository root, replace its URL in `Packages/manifest.json` with the one in the [quick start](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.11/README.md#quick-start).
 
 ## Batch mode
 
@@ -83,8 +89,8 @@ Unity -batchmode -quit -projectPath <project> -buildTarget WebGL -executeMethod 
 
 ## Color Cards
 
-Import **Color Cards** from the **Samples** tab. Open `ColorCards.unity`, add it to the Web profile and choose **Tools > Web Shader Bridge Samples > Configure Color Cards**. Run Preview and Apply. The green card uses the original shader, blue uses a converted shader and red uses a fallback.
+Import **Color Cards** from the **Samples** tab. Open `ColorCards.unity`, add it to the Web profile and choose **Tools > Web Shader Bridge Samples > Configure Color Cards**. Choose **Prepare for Web**, then approve the fallback material. The green card uses the original shader, blue uses a converted shader and red uses a fallback.
 
 ## Tests
 
-Install Unity Test Framework, add `com.fieldwork.web-shader-bridge` to `testables` in `Packages/manifest.json` and switch to Web. In Edit Mode, run **Fieldwork.WebShaderBridge.Editor.Tests**. [Build and browser tests](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.10/Verification~/README.md)
+Install Unity Test Framework, add `com.fieldwork.web-shader-bridge` to `testables` in `Packages/manifest.json` and switch to Web. In Edit Mode, run **Fieldwork.WebShaderBridge.Editor.Tests**. [Build and browser tests](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.11/Verification~/README.md)

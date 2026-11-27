@@ -30,7 +30,27 @@ namespace Fieldwork.WebShaderBridge.Editor
         static string State(Object obj) => obj ? EditorJsonUtility.ToJson(obj) : "";
         static string Id(Object obj) => obj ? GlobalObjectId.GetGlobalObjectIdSlow(obj).ToString() : "";
 
-        internal static string Apply(Func<Audit> scan, out Audit audit)
+        static Recipe ProposedPlan(Audit audit, IReadOnlyDictionary<Material, string> approvals, string before,
+            out int edits, out List<Entry> pending)
+        {
+            pending = WebPreparation.NeedsReview(audit, approvals ?? new Dictionary<Material, string>());
+            var old = string.IsNullOrEmpty(before) ? new Recipe() : JsonUtility.FromJson<Recipe>(before);
+            var previous = old.entries.ToDictionary(e => e.material.Key, JsonUtility.ToJson);
+            var plan = audit.recipe;
+            if (audit.errors.Count != 0 || pending.Count != 0)
+            {
+                var kept = old.entries.Where(e => e.material.Load<Material>() && e.shader.Load<Shader>()).ToDictionary(e => e.material.Key);
+                var blocked = new HashSet<string>(audit.unresolved.Where(m => m).Select(m => AssetKey.Of(m).Key));
+                foreach (var entry in audit.recipe.entries.Except(pending))
+                    if (!blocked.Contains(entry.material.Key)) kept[entry.material.Key] = entry;
+                plan = new Recipe { entries = kept.Values.ToList() };
+            }
+            var next = plan.entries.ToDictionary(e => e.material.Key, JsonUtility.ToJson);
+            edits = previous.Keys.Union(next.Keys).Count(k => !previous.TryGetValue(k, out var a) || !next.TryGetValue(k, out var b) || a != b);
+            return plan;
+        }
+
+        internal static string Apply(Func<Audit> scan, out Audit audit, IReadOnlyDictionary<Material, string> approvals = null, Func<string, bool> confirm = null)
         {
             if (File.Exists(Pending)) throw new InvalidOperationException("Revert the interrupted Fix all before applying new changes.");
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.WebGL)
@@ -61,7 +81,22 @@ namespace Fieldwork.WebShaderBridge.Editor
                 }
                 Recipe.Write(Pending, JsonUtility.ToJson(change));
             }
-            int repairs = 0, edits = 0;
+            var plan = ProposedPlan(audit, approvals, change.beforePlan, out int edits, out var pending);
+            if (confirm != null && (edits > 0 || findings.Length > 0))
+            {
+                string summary = "Material plan changes: " + edits + ".";
+                if (findings.Length > 0)
+                {
+                    summary += "\n\nWeb quality settings for " + (custom ? profile.name : "profiles using project settings") + ":";
+                    foreach (var fix in findings)
+                        summary += "\n" + QualitySettings.names[fix.level] + ": " + string.Join(", ", fix.settings.Select(f => f.action));
+                    summary += "\nMaterials will be checked again after these settings change.";
+                }
+                if (audit.qualityFindings.Any(f => f.webIncompatible || f.issues.Length != 0))
+                    summary += "\n\nReview browser risks separately in Rendering settings.";
+                if (!confirm(summary + "\n\nYou can revert this preparation in the window.")) throw new OperationCanceledException();
+            }
+            int repairs = 0;
             try
             {
                 if (findings.Length > 0) Checkpoint();
@@ -73,21 +108,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     repairs += fix.settings.Length;
                 }
                 if (repairs != 0) audit = scan();
-                var pending = WebPreparation.NeedsReview(audit, new Dictionary<Material, string>());
-                var plan = string.IsNullOrEmpty(change.beforePlan) ? new Recipe() : JsonUtility.FromJson<Recipe>(change.beforePlan);
-                var previous = plan.entries.ToDictionary(e => e.material.Key, e => JsonUtility.ToJson(e));
-                if (audit.errors.Count == 0 && pending.Count == 0) plan = audit.recipe;
-                else
-                {
-                    plan.entries.RemoveAll(e => !e.material.Load<Material>() || !e.shader.Load<Shader>());
-                    foreach (var entry in audit.recipe.entries.Except(pending))
-                    {
-                        plan.entries.RemoveAll(e => e.material.Key == entry.material.Key);
-                        plan.entries.Add(entry);
-                    }
-                }
-                var next = plan.entries.ToDictionary(e => e.material.Key, e => JsonUtility.ToJson(e));
-                edits = previous.Keys.Union(next.Keys).Count(k => !previous.TryGetValue(k, out var a) || !next.TryGetValue(k, out var b) || a != b);
+                if (repairs != 0) plan = ProposedPlan(audit, approvals, change.beforePlan, out edits, out pending);
                 if (edits > 0)
                 {
                     change.planChanged = true;
@@ -107,7 +128,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 }
                 if (File.Exists(Pending)) File.Delete(Pending);
                 return $"Applied {edits} material plan changes and {repairs} Web quality repairs. " +
-                    (audit.errors.Count == 0 && pending.Count == 0 ? "Ready to build." : $"Remaining issues: {audit.errors.Count}. Appearance changes to review: {pending.Count}.");
+                    (audit.errors.Count == 0 && pending.Count == 0 ? "Material checks passed." : $"Remaining issues: {audit.errors.Count}. Appearance changes to review: {pending.Count}.");
             }
             catch
             {

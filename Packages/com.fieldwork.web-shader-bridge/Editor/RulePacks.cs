@@ -30,7 +30,9 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         internal static RulePack Read(string json)
         {
-            var pack = JsonUtility.FromJson<RulePack>(json);
+            RulePack pack;
+            try { pack = JsonUtility.FromJson<RulePack>(json); }
+            catch (ArgumentException e) { throw new InvalidDataException("This file contains invalid JSON. Choose a Web Shader Bridge rule pack.", e); }
             if (pack == null || pack.version != 1 || pack.rules == null || pack.rules.Length == 0 ||
                 pack.rules.Any(r => r == null || string.IsNullOrWhiteSpace(r.source) || string.IsNullOrWhiteSpace(r.target)))
                 throw new InvalidDataException("Choose a version 1 Web Shader Bridge rule pack with named source and target shaders.");
@@ -57,7 +59,8 @@ namespace Fieldwork.WebShaderBridge.Editor
         {
             var source = Find(item.source, item.sourceFile, item.sourceGuid);
             var target = Find(item.target, item.targetFile, item.targetGuid);
-            if (!source || !target) { status = "Install the matching source and replacement shaders."; return null; }
+            if (!source) { status = "Install the source shader " + (string.IsNullOrEmpty(item.sourceFile) ? item.source : item.sourceFile) + "."; return null; }
+            if (!target) { status = "Install the replacement shader " + (string.IsNullOrEmpty(item.targetFile) ? item.target : item.targetFile) + "."; return null; }
             if (source == target) { status = "Choose two different shaders."; return null; }
             if (existing.Any(r => r != null && !r.material && r.shader == source)) { status = "A shared rule already exists."; return null; }
             var rule = new FallbackRule { shader = source, fallback = target, alwaysUseOnWeb = item.alwaysUseOnWeb,

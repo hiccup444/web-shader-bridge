@@ -15,7 +15,20 @@ namespace Fieldwork.WebShaderBridge.Editor
         const string Converter = "Resources/PackageManager/BuiltInPackages/com.unity.render-pipelines.core/Editor-PrivateShared/Tools/Converter/ReadonlyMaterialConverter/ReadonlyMaterialConverter.MaterialReferenceChanger.cs";
         readonly SceneComparison comparison = new SceneComparison();
         bool module, setupOpen, revertAvailable, packsOpen;
-        string installNote, message;
+        string installNote, feedbackText, errorDetails;
+        MessageType feedbackType;
+        string message
+        {
+            get => feedbackText;
+            set { feedbackText = value; feedbackType = MessageType.Info; errorDetails = null; }
+        }
+
+        void ShowError(Exception error)
+        {
+            message = error.Message;
+            feedbackType = MessageType.Error;
+            errorDetails = error.ToString();
+        }
         RulePack pack;
         readonly List<(PackRule entry, FallbackRule rule, string status)> packRows = new List<(PackRule, FallbackRule, string)>();
 
@@ -30,6 +43,7 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         void ReadSetup()
         {
+            ReadPipeline();
             module = BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.WebGL, BuildTarget.WebGL);
             installNote = Application.platform == RuntimePlatform.WindowsEditor ?
                 LongPathNote(EditorApplication.applicationContentsPath, Application.unityVersion, File.Exists) : null;
@@ -54,32 +68,46 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         void DrawFixes()
         {
-            if (GUILayout.Button("Fix all safe changes", GUILayout.Height(30)))
+            EditorGUILayout.LabelField("Apply verified shader edits and required Web quality settings. Review changes to appearance separately.", EditorStyles.wordWrappedMiniLabel);
+            if (dirtyBuildScenes.Length > 0)
+                EditorGUILayout.HelpBox("Save the changes in " + string.Join(", ", dirtyBuildScenes.Select(s => s.name)) + " before checking its materials.", MessageType.Warning);
+            var style = new GUIStyle(GUI.skin.button) { fontStyle = FontStyle.Bold, fontSize = 13 };
+            if (GUILayout.Button(dirtyBuildScenes.Length == 0 ? "Prepare for Web" : "Save build scenes and prepare", style, GUILayout.Height(32)))
             {
-                try
-                {
-                    message = WebFixes.Apply(() => Audit.Run(Inventory.Scenes(), true, true, true), out var audit);
-                    accepted.Clear();
-                    Run(true, audit);
-                    applied = review != null && review.errors.Count == 0 && pending.Count == 0;
-                }
-                catch (OperationCanceledException) { message = "Fix all canceled."; }
-                catch (Exception e) { message = e.Message; }
-                revertAvailable = WebFixes.CanRevert;
+                foreach (var scene in dirtyBuildScenes)
+                    if (scene.isDirty && !UnityEditor.SceneManagement.EditorSceneManager.SaveScene(scene)) return;
+                PrepareProject();
             }
-            if (revertAvailable && GUILayout.Button("Revert last Fix all"))
+        }
+
+        internal void PrepareProject()
+        {
+            try
             {
-                try { WebFixes.Revert(); message = "Restored the previous Web settings and material plan."; Run(true); }
-                catch (Exception e) { message = e.Message; }
-                revertAvailable = WebFixes.CanRevert;
+                if (DirtyBuildScenes().Length > 0)
+                    throw new InvalidOperationException("Save the changed build scenes and prepare again.");
+                message = WebFixes.Apply(() => Audit.Run(Inventory.Scenes(), true, true, !Application.isBatchMode, writeReport: false), out var audit, accepted,
+                    Application.isBatchMode ? null : summary => EditorUtility.DisplayDialog("Prepare for Web", summary, "Apply changes", "Cancel"));
+                Run(true, audit);
+                if (review != null && review.errors.Count == 0 && pending.Count == 0) MarkPrepared();
             }
+            catch (OperationCanceledException) { applied = false; message = "Preparation canceled."; }
+            catch (Exception e) { applied = false; ShowError(e); }
+            revertAvailable = WebFixes.CanRevert;
+        }
+
+        void RevertPreparation()
+        {
+            try { WebFixes.Revert(); message = "Restored the previous Web settings and material plan."; Run(true); }
+            catch (Exception e) { ShowError(e); }
+            revertAvailable = WebFixes.CanRevert;
         }
 
         void CompareButton(Object asset, FallbackRule rule, string code = null)
         {
             if ((rule == null && code == null) || !GUILayout.Button("Compare in Scene view")) return;
             try { comparison.Show(asset, rule, code); }
-            catch (Exception e) { message = e.Message; }
+            catch (Exception e) { ShowError(e); }
         }
 
         void CompareEntry(Material material, Shader target, Entry entry)
@@ -98,7 +126,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 if (code == null) throw new InvalidOperationException("The proposed shader changed. Preview the project again.");
                 comparison.Show(material, null, code);
             }
-            catch (Exception e) { message = e.Message; }
+            catch (Exception e) { ShowError(e); }
         }
 
         void ReadPack(string json)
@@ -156,13 +184,14 @@ namespace Fieldwork.WebShaderBridge.Editor
                     }
                 }
             }
-            catch (Exception e) { message = e.Message; }
+            catch (Exception e) { ShowError(e); }
         }
 
         internal static string ProblemReport(Audit audit, string scope, string extra = null)
         {
             var builder = new StringBuilder();
             var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(WebBuild).Assembly);
+            builder.AppendLine("This report includes asset, scene and material names. Review it before sharing.");
             builder.AppendLine("Web Shader Bridge " + package?.version);
             builder.AppendLine("Unity " + Application.unityVersion + " | " + Application.platform + " | " + EditorUserBuildSettings.activeBuildTarget);
             var profile = BuildProfile.GetActiveBuildProfile();
@@ -196,15 +225,16 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (path.Length == 0) return;
             try
             {
-                if (!inspected && review == null && module && EditorUserBuildSettings.activeBuildTarget == BuildTarget.WebGL) Run(true);
+                if (errorDetails == null && !inspected && review == null && module && EditorUserBuildSettings.activeBuildTarget == BuildTarget.WebGL) Run(true);
                 string extra = module ? "Web Build Support installed." : "Web Build Support missing.";
                 if (installNote != null) extra += "\n" + installNote;
-                if (review == null && assetReview == null && report.Length > 0) extra += "\n" + report.Split('\n')[0];
+                if (review == null && assetReview == null && report.Length > 0) extra += "\n" + report;
+                if (errorDetails != null && errorDetails != report) extra += "\n" + errorDetails;
                 string result = ProblemReport(inspected ? assetReview : review, inspected ? AssetDatabase.GetAssetPath(inspected) : "Project", extra);
                 File.WriteAllText(path, result);
-                message = "Saved the report. Attach it to your issue.";
+                message = "Report saved. Review the asset, scene and material names before sharing.";
             }
-            catch (Exception e) { message = e.Message; }
+            catch (Exception e) { ShowError(e); }
         }
     }
 }

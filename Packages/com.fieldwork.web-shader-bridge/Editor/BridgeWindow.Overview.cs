@@ -13,44 +13,60 @@ namespace Fieldwork.WebShaderBridge.Editor
         List<Entry> pending = new List<Entry>();
         Material[] earlierStandard = Array.Empty<Material>();
         bool showEarlierStandard, showSafe;
+        string changeSearch = "";
+        (Entry entry, Material material, Shader target)[][] pendingGroups = Array.Empty<(Entry, Material, Shader)[]>();
+        Shader expandedShader;
+        int changePage;
         Entry[] safeEntries = Array.Empty<Entry>();
         Material choosing;
         Shader[] choices = Array.Empty<Shader>();
         bool isPreview, applied, advanced, details, showMappings;
-        int destination, page, section;
+        (int original, int copies, int review) counts;
+        int destination, page, approvalPage, section;
+        string materialSearch = "";
+        Material[] visibleMaterials = Array.Empty<Material>();
+        Material[][] filteredGroups = Array.Empty<Material[]>();
+        Material[] expandedGroup;
+        int materialPage;
+        Material expandedMaterial;
+        bool showUses;
         const int PageSize = 10;
 
         void DrawWorkspace()
         {
             scroll = EditorGUILayout.BeginScrollView(scroll);
-            using (new EditorGUILayout.VerticalScope(new GUIStyle { padding = new RectOffset(12, 12, 10, 12) }, GUILayout.Width(Mathf.Max(250, position.width - 16))))
+            using (new EditorGUILayout.VerticalScope(new GUIStyle { padding = new RectOffset(12, 12, 10, 12) }, GUILayout.Width(Mathf.Max(220, position.width - 32))))
             {
-                GUILayout.Label(inspected ? inspected.name : "Prepare your Web build", new GUIStyle(EditorStyles.boldLabel) { fontSize = 18, wordWrap = true });
-                if (!inspected) EditorGUILayout.LabelField("Check project materials and fix the ones that need a Web version.", EditorStyles.wordWrappedLabel);
+                EditorGUILayout.Space(2);
+                GUILayout.Label(inspected ? inspected.name : "Web Shader Bridge", new GUIStyle(EditorStyles.boldLabel) { fontSize = 18, wordWrap = true });
+                EditorGUILayout.LabelField("Build target", EditorUserBuildSettings.activeBuildTarget == BuildTarget.WebGL ? "Web" : EditorUserBuildSettings.activeBuildTarget.ToString());
+                EditorGUILayout.LabelField("Web render pipeline", pipelineLabel, EditorStyles.wordWrappedLabel);
                 EditorGUILayout.Space();
                 DrawSetup();
+                if (!inspected && review == null && !string.IsNullOrEmpty(lastReview))
+                    EditorGUILayout.LabelField(lastReview + ". Prepare again for current results.", EditorStyles.wordWrappedMiniLabel);
                 if (EditorUserBuildSettings.activeBuildTarget == BuildTarget.WebGL && module)
                 {
                     if (!inspected)
                     {
                         DrawFixes();
-                        if (GUILayout.Button("Preview project")) Run(true);
-                        if (review != null)
+
+                        if (review != null && !stale)
                         {
-                            var copies = review.recipe.entries.Count;
-                            int ready = Mathf.Max(0, review.buildMaterials.Count - review.unresolved.Count - copies);
-                            using (new EditorGUILayout.HorizontalScope(EditorStyles.helpBox))
+                            using (new EditorGUILayout.HorizontalScope())
                             {
-                                Count("Ready", ready);
-                                Count("Web copies", copies);
-                                Count("Need a fix", review.unresolved.Count);
+                                Count("Compatible", counts.original);
+                                Count("Web copies", counts.copies);
+                                Count("Need review", counts.review);
                             }
-                            if (review.errors.Count == 0 && applied)
-                            {
-                                EditorGUILayout.HelpBox("Ready to build. Your Web material plan is up to date.", MessageType.Info);
-                                if (GUILayout.Button("Open Build Profiles")) EditorApplication.ExecuteMenuItem("File/Build Profiles");
-                            }
+                            EditorGUILayout.Space(4);
                             int risks = review.qualityFindings.Count(f => f.issues.Length != 0 || f.webIncompatible) + review.lighting.Count + review.graphIssues.Count(i => i.blocking);
+                            if (ReadyToBuild)
+                            {
+                                EditorGUILayout.HelpBox(risks == 0 ? "Material checks passed. Build and run to check rendering in your browser." :
+                                    "Material checks passed. Review the Web rendering settings before testing in your browser.", risks == 0 ? MessageType.Info : MessageType.Warning);
+                                if (risks > 0 && section != 1 && GUILayout.Button("Review rendering settings")) section = 1;
+                            }
                             section = GUILayout.Toolbar(section, new[] { "Materials", risks == 0 ? "Rendering settings" : "Rendering settings (" + risks + " to review)" });
                             EditorGUILayout.Space();
                             if (section == 0)
@@ -78,10 +94,11 @@ namespace Fieldwork.WebShaderBridge.Editor
                     }
                     DrawAsset();
                 }
-                if (!string.IsNullOrEmpty(report) && review == null && assetReview == null)
+                if (!string.IsNullOrEmpty(report) && review == null && assetReview == null && errorDetails == null)
                     EditorGUILayout.HelpBox(report.Split('\n')[0], MessageType.Info);
                 if (assetReview != null)
                 {
+                    if (assetReview.particlePreview != null) EditorGUILayout.HelpBox(assetReview.particlePreview, MessageType.Info);
                     if (assetReview.errors.Count == 0 && assetReview.selectedResult != null)
                         EditorGUILayout.HelpBox(assetReview.selectedResult, MessageType.Info);
                     foreach (string setup in assetReview.projectorSetup.OrderBy(s => s)) EditorGUILayout.HelpBox(setup, MessageType.Info);
@@ -97,9 +114,26 @@ namespace Fieldwork.WebShaderBridge.Editor
                     DrawProjectFindings(assetReview);
                 }
                 EditorGUILayout.Space();
-                DrawPacks();
-                ExportProblem();
-                if (!string.IsNullOrEmpty(message)) EditorGUILayout.HelpBox(message, MessageType.Info);
+                if (!inspected && module && EditorUserBuildSettings.activeBuildTarget == BuildTarget.WebGL)
+                {
+                    bool ready = ReadyToBuild;
+                    if (!ready && !stale && review != null && (review.errors.Count > 0 || pending.Count > 0))
+                        EditorGUILayout.LabelField("Resolve the remaining findings to enable Build and Run.", EditorStyles.wordWrappedMiniLabel);
+                    if (stale) EditorGUILayout.HelpBox("The project changed. Prepare again before building.", MessageType.Warning);
+                    using (new EditorGUI.DisabledScope(!ready))
+                        if (GUILayout.Button("Build and Run Web", GUILayout.Height(28)))
+                        {
+                            if (!EditorApplication.ExecuteMenuItem("File/Build And Run"))
+                                EditorApplication.ExecuteMenuItem("File/Build Profiles");
+                            GUIUtility.ExitGUI();
+                        }
+                    if (revertAvailable && GUILayout.Button("Revert last preparation", EditorStyles.linkLabel)) RevertPreparation();
+                }
+                if (!string.IsNullOrEmpty(message))
+                {
+                    EditorGUILayout.HelpBox(message, feedbackType);
+                    if (errorDetails != null && GUILayout.Button("Copy error details")) EditorGUIUtility.systemCopyBuffer = errorDetails;
+                }
                 advanced = EditorGUILayout.Foldout(advanced, "Advanced options", true);
                 if (advanced)
                 {
@@ -107,10 +141,12 @@ namespace Fieldwork.WebShaderBridge.Editor
                     {
                         if (GUILayout.Button("Scan")) Run(false);
                         if (GUILayout.Button("Preview")) Run(true);
-                        using (new EditorGUI.DisabledScope(!isPreview || review == null || review.errors.Count != 0))
+                        using (new EditorGUI.DisabledScope(!isPreview || review == null || review.errors.Count != 0 || stale))
                             if (GUILayout.Button("Apply")) Save();
                     }
                     DrawAdvanced();
+                    DrawPacks();
+                    ExportProblem();
                 }
                 if (report.Length != 0)
                 {
@@ -127,9 +163,13 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         static void Count(string label, int count)
         {
-            using (new EditorGUILayout.VerticalScope())
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox, GUILayout.ExpandWidth(true)))
             {
-                GUILayout.Label(count.ToString(), new GUIStyle(EditorStyles.boldLabel) { fontSize = 17 }, GUILayout.MinWidth(0));
+                var number = new GUIStyle(EditorStyles.boldLabel) { fontSize = 20 };
+                if (count > 0 && EditorGUIUtility.isProSkin)
+                    number.normal.textColor = label == "Compatible" ? new Color(.65f, .84f, .64f) :
+                        label == "Web copies" ? new Color(.64f, .8f, .96f) : new Color(1f, .81f, .51f);
+                GUILayout.Label(count.ToString(), number, GUILayout.MinWidth(0), GUILayout.Height(24));
                 GUILayout.Label(label, EditorStyles.miniLabel, GUILayout.MinWidth(0));
             }
         }
@@ -149,6 +189,8 @@ namespace Fieldwork.WebShaderBridge.Editor
                     e.shader.Load<Shader>() == approvedTarget);
                 if (entry != null) accepted[approvedMaterial] = JsonUtility.ToJson(entry);
                 pending = WebPreparation.NeedsReview(review, accepted);
+                GroupChanges();
+                counts = WebPreparation.Counts(review, pending);
             }
             if (review != null && review.errors.Count == 0 && pending.Count == 0) Save();
         }
@@ -158,15 +200,17 @@ namespace Fieldwork.WebShaderBridge.Editor
             try
             {
                 WebBuild.Apply(review);
-                applied = true;
+                message = null;
+                MarkPrepared();
                 pending.Clear();
+                counts = WebPreparation.Counts(review, pending);
             }
-            catch (Exception ex) { review = null; applied = false; report = ex.Message; }
+            catch (Exception ex) { review = null; applied = false; report = ex.ToString(); ShowError(ex); }
         }
 
         void DrawIssues()
         {
-            var materials = unresolved.SelectMany(g => g).Where(m => m).ToArray();
+            var materials = visibleMaterials;
             var materialMessages = new HashSet<string>(review.problems.Values);
             foreach (string issue in review.errors.Where(e => !materialMessages.Contains(e)))
             {
@@ -175,47 +219,101 @@ namespace Fieldwork.WebShaderBridge.Editor
                     Application.OpenURL(UrpSettings.MigrationGuide);
             }
             foreach (string note in review.effectNotes) EditorGUILayout.HelpBox(note, MessageType.Info);
-            if (materials.Length == 0) return;
+            if (unresolved.Length == 0) return;
             EditorGUILayout.LabelField("Materials that need attention", EditorStyles.boldLabel);
-            page = Mathf.Clamp(page, 0, (materials.Length - 1) / PageSize);
-            foreach (var material in materials.Skip(page * PageSize).Take(PageSize))
+            if (unresolved.Length > 1 || unresolved[0].Length > 1 || materialSearch.Length > 0)
             {
-                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
-                {
-                    using (new EditorGUILayout.HorizontalScope())
-                    {
-                        var thumbnail = AssetPreview.GetAssetPreview(material) ?? AssetPreview.GetMiniThumbnail(material);
-                        GUILayout.Label(thumbnail, GUILayout.Width(40), GUILayout.Height(40));
-                        using (new EditorGUILayout.VerticalScope())
-                        {
-                            if (GUILayout.Button(material.name, EditorStyles.linkLabel)) EditorGUIUtility.PingObject(material);
-                            EditorGUILayout.LabelField(material.shader ? material.shader.name : "Missing shader", EditorStyles.wordWrappedMiniLabel);
-                        }
-                    }
-                    review.problems.TryGetValue(material, out var problem);
-                    bool graphImport = problem != null && (problem.Contains("could not generate its shader") || problem.Contains("magenta error shader"));
-                    string reason = graphImport ? "Unity could not import this Shader Graph. Open it to repair the missing input or node." :
-                        review.graphIssues.Any(g => g.blocking && g.material == material) ? "This material needs a texture from the camera." :
-                        !material.shader ? "Assign a shader to this material." : MaterialReason(problem);
-                    EditorGUILayout.LabelField(reason, EditorStyles.wordWrappedLabel);
-                    if (graphImport && GUILayout.Button("Open Shader Graph")) AssetDatabase.OpenAsset(material.shader);
-                    if (review.graphIssues.Any(i => i.blocking && i.material == material))
-                    {
-                        if (GUILayout.Button("Review the missing camera texture")) section = 1;
-                    }
-                    else if (review.IsUrp && material.shader && !review.ProjectorDraw(material)) DrawSuggestion(material);
-                    if (GUILayout.Button("Edit fallback rule", EditorStyles.linkLabel)) { advanced = true; OpenRule(null, material); }
-                    if (material.shader && materials.Count(m => m.shader == material.shader) > 1 && GUILayout.Button("Edit shared shader rule", EditorStyles.linkLabel))
-                        OpenRule(material.shader, null);
-                }
+                string search = EditorGUILayout.TextField("Find material or shader", materialSearch);
+                if (search != materialSearch) { materialSearch = search; FilterMaterials(); materials = visibleMaterials; }
             }
-            if (materials.Length <= PageSize) return;
+            if (materials.Length == 0) { EditorGUILayout.LabelField("No matching materials."); return; }
+            if (materials.Length > 1 && GUILayout.Button("Select matching materials in Project", EditorStyles.linkLabel))
+                Selection.objects = materials;
+            foreach (var group in filteredGroups.Skip(page * PageSize).Take(PageSize))
+            {
+                if (group.Length == 1) { DrawIssueMaterial(group[0], materials.Length == 1); continue; }
+                var shader = group[0].shader;
+                bool open = EditorGUILayout.Foldout(expandedGroup == group, (shader ? shader.name : "Missing shader") + " (" + group.Length + " materials)", true);
+                if (!open) { if (expandedGroup == group) expandedGroup = null; continue; }
+                if (expandedGroup != group) { expandedGroup = group; materialPage = 0; }
+                if (shader && GUILayout.Button("Edit shared shader rule")) OpenRule(shader, null);
+                foreach (var material in group.Skip(materialPage * PageSize).Take(PageSize)) DrawIssueMaterial(material, false);
+                PageControls(ref materialPage, group.Length, "materials");
+            }
+            PageControls(ref page, filteredGroups.Length, "shaders");
+        }
+
+        static void PageControls(ref int index, int length, string label)
+        {
+            if (length <= PageSize) return;
             using (new EditorGUILayout.HorizontalScope())
             {
-                using (new EditorGUI.DisabledScope(page == 0)) if (GUILayout.Button("Previous")) page--;
-                EditorGUILayout.LabelField((page + 1) + " / " + ((materials.Length + PageSize - 1) / PageSize), GUILayout.Width(55));
-                using (new EditorGUI.DisabledScope((page + 1) * PageSize >= materials.Length)) if (GUILayout.Button("Next")) page++;
+                using (new EditorGUI.DisabledScope(index == 0)) if (GUILayout.Button("Previous " + label)) index--;
+                GUILayout.Label((index + 1) + " / " + ((length + PageSize - 1) / PageSize));
+                using (new EditorGUI.DisabledScope((index + 1) * PageSize >= length)) if (GUILayout.Button("Next " + label)) index++;
             }
+        }
+
+        void DrawIssueMaterial(Material material, bool single)
+        {
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    var thumbnail = AssetPreview.GetAssetPreview(material) ?? AssetPreview.GetMiniThumbnail(material);
+                    GUILayout.Label(thumbnail, GUILayout.Width(40), GUILayout.Height(40));
+                    using (new EditorGUILayout.VerticalScope())
+                    {
+                        if (GUILayout.Button(material.name, EditorStyles.linkLabel)) EditorGUIUtility.PingObject(material);
+                        EditorGUILayout.LabelField(material.shader ? material.shader.name : "Missing shader", EditorStyles.wordWrappedMiniLabel);
+                    }
+                }
+                review.problems.TryGetValue(material, out var problem);
+                bool graphImport = problem != null && (problem.Contains("could not generate its shader") || problem.Contains("magenta error shader"));
+                string reason = graphImport ? "Unity could not import this Shader Graph. Open it to repair the missing input or node." :
+                    review.graphIssues.Any(g => g.blocking && g.material == material) ? "This material needs a texture from the camera." :
+                    !material.shader ? "Assign a shader to this material." : MaterialReason(problem);
+                EditorGUILayout.LabelField(reason, EditorStyles.wordWrappedLabel);
+                bool expanded = expandedMaterial == material || single;
+                if (!expanded && GUILayout.Button("Review fix"))
+                {
+                    expandedMaterial = material;
+                    choosing = null;
+                    showUses = false;
+                    expanded = true;
+                }
+                if (!expanded) return;
+                showUses = EditorGUILayout.Foldout(showUses, "Where this material is used", true);
+                if (showUses)
+                    foreach (string use in review.SourcesFor(material))
+                    {
+                        var asset = AssetDatabase.LoadMainAssetAtPath(use);
+                        if (asset)
+                        {
+                            if (GUILayout.Button(use, EditorStyles.linkLabel)) EditorGUIUtility.PingObject(asset);
+                        }
+                        else EditorGUILayout.LabelField(use, EditorStyles.wordWrappedMiniLabel);
+                    }
+                if (graphImport && GUILayout.Button("Open Shader Graph")) AssetDatabase.OpenAsset(material.shader);
+                if (review.graphIssues.Any(i => i.blocking && i.material == material))
+                {
+                    if (GUILayout.Button("Review the missing camera texture")) section = 1;
+                }
+                else if (review.IsUrp && material.shader && !review.ProjectorDraw(material)) DrawSuggestion(material);
+                if (GUILayout.Button("Edit fallback rule", EditorStyles.linkLabel)) { advanced = true; OpenRule(null, material); }
+            }
+        }
+
+        void FilterMaterials()
+        {
+            string query = materialSearch.Trim();
+            visibleMaterials = unresolved.SelectMany(group => group).Where(m => m && (query.Length == 0 ||
+                m.name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                m.shader && m.shader.name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                AssetDatabase.GetAssetPath(m).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)).ToArray();
+            filteredGroups = visibleMaterials.GroupBy(m => m.shader).Select(g => g.ToArray()).ToArray();
+            expandedGroup = null;
+            page = 0;
         }
 
         static string MaterialReason(string problem)
@@ -346,20 +444,64 @@ namespace Fieldwork.WebShaderBridge.Editor
             else Prepare(material, rule.fallback);
         }
 
+        void GroupChanges()
+        {
+            string query = changeSearch.Trim();
+            pendingGroups = pending.Select(e => (entry: e, material: e.material.Load<Material>(), target: e.shader.Load<Shader>()))
+                .Where(r => r.material && r.target && (query.Length == 0 ||
+                    r.material.name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    r.target.name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    r.material.shader && r.material.shader.name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    AssetDatabase.GetAssetPath(r.material).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0))
+                .GroupBy(r => r.material.shader).OrderBy(g => g.Key ? g.Key.name : "", StringComparer.Ordinal)
+                .Select(g => g.OrderBy(r => r.material.name, StringComparer.Ordinal).ToArray()).ToArray();
+            approvalPage = changePage = 0;
+        }
+
         void DrawChanges()
         {
-            EditorGUILayout.LabelField("Review changes to appearance", EditorStyles.boldLabel);
-            foreach (var entry in pending.Take(PageSize))
+            EditorGUILayout.LabelField("Review changes to appearance (" + pending.Count + ")", EditorStyles.boldLabel);
+            if (pending.Count > 1 || changeSearch.Length != 0)
             {
-                var material = entry.material.Load<Material>();
-                var shader = entry.shader.Load<Shader>();
-                if (!material || !shader) continue;
-                EditorGUILayout.LabelField(material.name, (entry.convert ? "Use an edited Web copy of " : "Replace with ") + shader.name, EditorStyles.wordWrappedLabel);
-                CompareEntry(material, shader, entry);
+                string search = EditorGUILayout.TextField("Find proposed changes", changeSearch);
+                if (search != changeSearch) { changeSearch = search; GroupChanges(); }
             }
-            if (pending.Count > PageSize) EditorGUILayout.LabelField("See Compiler details for all " + pending.Count + " changes.", EditorStyles.wordWrappedMiniLabel);
-            using (new EditorGUI.DisabledScope(review.errors.Count != 0))
-                if (GUILayout.Button("Apply reviewed changes")) Save();
+            if (pendingGroups.Length == 0) EditorGUILayout.LabelField("No matching changes.");
+            foreach (var group in pendingGroups.Skip(approvalPage * PageSize).Take(PageSize))
+            {
+                var shader = group[0].material.shader;
+                if (group.Length > 1)
+                {
+                    string label = (shader ? shader.name : "Missing shader") + " (" + group.Length + " materials)";
+                    bool open = EditorGUILayout.Foldout(expandedShader == shader, label, true);
+                    if (!open) { if (expandedShader == shader) expandedShader = null; continue; }
+                    if (expandedShader != shader) { expandedShader = shader; changePage = 0; }
+                    if (GUILayout.Button("Select these materials in Project", EditorStyles.linkLabel))
+                        Selection.objects = group.Select(r => r.material).ToArray();
+                }
+                var displayed = group.Skip(group.Length > 1 ? changePage * PageSize : 0).Take(PageSize).ToArray();
+                foreach (var row in displayed)
+                {
+                    EditorGUILayout.LabelField(row.material.name, (row.entry.convert ? "Use an edited Web copy of " : "Replace with ") + row.target.name, EditorStyles.wordWrappedLabel);
+                    CompareEntry(row.material, row.target, row.entry);
+                    if (GUILayout.Button("Approve for " + row.material.name)) ApproveChanges(new[] {row.entry});
+                }
+                if (displayed.Length > 1 && GUILayout.Button("Approve these " + displayed.Length + " material changes"))
+                    ApproveChanges(displayed.Select(r => r.entry));
+                if (group.Length > 1) PageControls(ref changePage, group.Length, "materials");
+            }
+            PageControls(ref approvalPage, pendingGroups.Length, "shaders");
+        }
+
+        void ApproveChanges(IEnumerable<Entry> entries)
+        {
+            message = null;
+            foreach (var entry in entries) accepted[entry.material.Load<Material>()] = JsonUtility.ToJson(entry);
+            pending = WebPreparation.NeedsReview(review, accepted);
+            counts = WebPreparation.Counts(review, pending);
+            GroupChanges();
+            if (pending.Count == 0 && review.errors.Count == 0) Save();
+            GUIUtility.ExitGUI();
         }
     }
 }
