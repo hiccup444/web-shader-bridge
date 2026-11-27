@@ -16,7 +16,9 @@ parser.add_argument("--package", type=Path, required=True)
 parser.add_argument("--project", type=Path, required=True)
 parser.add_argument("--workers", type=int, default=3, help="Number of Unity job and import workers.")
 parser.add_argument("--timeout", type=int, default=1800, help="Time limit in seconds for the Editor test run.")
-parser.add_argument("--retry", action="store_true", help="Reuse the project created for this Editor and tarball.")
+reuse = parser.add_mutually_exclusive_group()
+reuse.add_argument("--retry", action="store_true", help="Reuse the project created for this Editor and tarball.")
+reuse.add_argument("--collect-completed", action="store_true", help="Collect written results from a test run interrupted during Editor shutdown.")
 args = parser.parse_args()
 if args.workers < 1:
     parser.error("--workers must be at least one.")
@@ -37,11 +39,13 @@ packages = project / "Packages"
 settings = project / "ProjectSettings"
 config = {"dependencies": {**versions, name: "file:" + local, "com.unity.modules.physics": "1.0.0"}, "testables": [name]}
 if project.exists() and any(project.iterdir()):
-    if not args.retry or json.loads((packages / "manifest.json").read_text()) != config:
+    if not (args.retry or args.collect_completed) or json.loads((packages / "manifest.json").read_text()) != config:
         parser.error("Choose an empty project or use --retry with the same Editor and package.")
     if hashlib.sha256((packages / local).read_bytes()).hexdigest() != digest:
         parser.error("The installed archive differs.")
 else:
+    if args.collect_completed:
+        parser.error("A completed run in the same project is required.")
     packages.mkdir(parents=True)
     settings.mkdir()
     (project / "Assets").mkdir()
@@ -65,14 +69,21 @@ suite = "Fieldwork.WebShaderBridge.Tests.WorkflowTests."
 xml = project / "material-tests.xml"
 log = project / "material-tests.log"
 receipt = project / "material-results.json"
-for previous in (xml, receipt):
-    previous.unlink(missing_ok=True)
-subprocess.run([editor, "-batchmode", "-projectPath", project, "-buildTarget", "Win64",
-                "-job-worker-count", str(args.workers), "-desiredWorkerCount", str(args.workers),
-                "-runTests", "-testPlatform", "EditMode",
-                "-testFilter", ";".join(suite + method for method in methods),
-                "-testResults", xml, "-logFile", log], check=True, timeout=args.timeout)
-rows = list(ET.parse(xml).iter("test-case"))
+if not args.collect_completed:
+    for previous in (xml, receipt):
+        previous.unlink(missing_ok=True)
+    subprocess.run([editor, "-batchmode", "-projectPath", project, "-buildTarget", "Win64",
+                    "-job-worker-count", str(args.workers), "-desiredWorkerCount", str(args.workers),
+                    "-runTests", "-testPlatform", "EditMode",
+                    "-testFilter", ";".join(suite + method for method in methods),
+                    "-testResults", xml, "-logFile", log], check=True, timeout=args.timeout)
+run_log = log.read_text(errors="replace")
+tests = ET.parse(xml).getroot()
+if args.collect_completed:
+    if (tests.get("result") != "Passed" or "Test run completed. Exiting with code 0 (Ok). Run completed." not in run_log
+            or local not in run_log or str(project).replace("\\", "/").lower() not in run_log.replace("\\", "/").lower()):
+        parser.error("The log and XML must identify a successful run in this project with this tarball.")
+rows = list(tests.iter("test-case"))
 counts = {method: 0 for method in methods}
 for row in rows:
     method = row.get("methodname")
@@ -88,7 +99,7 @@ if hashlib.sha256((packages / local).read_bytes()).hexdigest() != digest:
     raise RuntimeError("The project's package archive changed during the run.")
 if any(lock[p]["version"] != v for p, v in versions.items()):
     raise RuntimeError("Unexpected URP or Unity Test Framework version.")
-version = re.search(r"Version is '([^ ']+)", log.read_text(errors="replace"))
+version = re.search(r"Version is '([^ ']+)", run_log)
 if not version or version[1] != args.editor_version:
     raise RuntimeError("The running Editor differs from --editor-version.")
 result = {"editor": args.editor_version, "urp": versions[urp], "test_framework": versions[test_framework],
@@ -96,5 +107,7 @@ result = {"editor": args.editor_version, "urp": versions[urp], "test_framework":
           "xml_sha256": hashlib.sha256(xml.read_bytes()).hexdigest(),
           "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest(),
           "target": "Win64 Edit Mode", "tests": {r.get("fullname"): r.get("result") for r in rows}}
+if args.collect_completed:
+    result["editor_shutdown"] = "The test runner reported success. The Editor was stopped during shutdown."
 receipt.write_text(json.dumps(result, indent=2) + "\n")
 print(f"{args.editor_version}, URP {versions[urp]}: {len(rows)}/{len(rows)} passed")
