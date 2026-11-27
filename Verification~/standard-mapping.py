@@ -15,13 +15,13 @@ parser.add_argument("--editor", type=Path, required=True)
 parser.add_argument("--editor-version", required=True)
 parser.add_argument("--package", type=Path, required=True)
 parser.add_argument("--project", type=Path, required=True)
-parser.add_argument("--workers", type=int, default=3, help="Number of Unity job and import workers.")
+parser.add_argument("--workers", type=int, help="Limit Unity job, import, and build workers for this run.")
 parser.add_argument("--timeout", type=int, default=1800, help="Time limit in seconds for the Editor test run.")
 reuse = parser.add_mutually_exclusive_group()
 reuse.add_argument("--retry", action="store_true", help="Reuse the project created for this Editor and tarball.")
 reuse.add_argument("--collect-completed", action="store_true", help="Collect written results from a test run interrupted during Editor shutdown.")
 args = parser.parse_args()
-if args.workers < 1:
+if args.workers is not None and args.workers < 1:
     parser.error("--workers must be at least one.")
 
 editor = args.editor.resolve(strict=True)
@@ -71,14 +71,16 @@ xml = project / "material-tests.xml"
 log = project / "material-tests.log"
 receipt = project / "material-results.json"
 if not args.collect_completed:
+    worker_args = ["-job-worker-count", str(args.workers), "-desiredWorkerCount", str(args.workers)] if args.workers else []
+    environment = {**os.environ, "BEE_BUILD_THREADS": str(args.workers)} if args.workers else None
     for previous in (xml, receipt):
         previous.unlink(missing_ok=True)
     subprocess.run([editor, "-batchmode", "-projectPath", project, "-buildTarget", "Win64",
-                    "-job-worker-count", str(args.workers), "-desiredWorkerCount", str(args.workers),
+                    *worker_args,
                     "-runTests", "-testPlatform", "EditMode",
                     "-testFilter", ";".join(suite + method for method in methods),
                     "-testResults", xml, "-logFile", log], check=True, timeout=args.timeout,
-                   env={**os.environ, "BEE_BUILD_THREADS": str(args.workers)})
+                   env=environment)
 run_log = log.read_text(errors="replace")
 tests = ET.parse(xml).getroot()
 if args.collect_completed:

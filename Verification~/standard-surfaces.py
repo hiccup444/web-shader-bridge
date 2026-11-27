@@ -14,12 +14,12 @@ parser.add_argument("--editor", type=Path, required=True)
 parser.add_argument("--editor-version", default="6000.0.65f1")
 parser.add_argument("--package", type=Path, required=True)
 parser.add_argument("--project", type=Path, required=True)
-parser.add_argument("--workers", type=int, default=4, help="Number of Unity job and import workers.")
+parser.add_argument("--workers", type=int, help="Limit Unity job, import, and build workers for this run.")
 parser.add_argument("--timeout", type=int, default=1800, help="Time limit in seconds for each verification step.")
 parser.add_argument("--suite", choices=("materials", "profile"), required=True)
 parser.add_argument("--from-mapping", action="store_true", help="Continue in a completed standard-mapping.py project.")
 args = parser.parse_args()
-if args.workers < 1:
+if args.workers is not None and args.workers < 1:
     parser.error("--workers must be at least one.")
 project = args.project.resolve()
 archive = args.package.resolve()
@@ -73,14 +73,15 @@ shutil.copy2(fixtures / "Review~/Editor/ReviewProject.cs", code / "Editor")
 
 def run(*command):
     subprocess.run(command, cwd=project, check=True, timeout=args.timeout,
-                   env={**os.environ, "BEE_BUILD_THREADS": str(args.workers)},
+                   env={**os.environ, "BEE_BUILD_THREADS": str(args.workers)} if args.workers else None,
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 def unity(method, target="WebGL"):
     print(method, flush=True)
     log = project / (method + ".log")
+    worker_args = ["-job-worker-count", str(args.workers), "-desiredWorkerCount", str(args.workers)] if args.workers else []
     run(editor, "-batchmode", "-quit", "-buildTarget", target, "-projectPath", project,
-        "-job-worker-count", str(args.workers), "-desiredWorkerCount", str(args.workers), "-logFile", log,
+        *worker_args, "-logFile", log,
         "-executeMethod", "Fieldwork.WebShaderBridge.Verification." + method)
     version = re.search(r"Version is '([^ ']+)", log.read_text(errors="replace"))
     if not version or version[1] != args.editor_version:
