@@ -1,6 +1,6 @@
 {
   "name": "com.fieldwork.web-shader-bridge",
-  "version": "0.3.0-preview.12",
+  "version": "0.3.0",
   "displayName": "Web Shader Bridge",
   "license": "MIT",
   "author": {
@@ -25,6 +25,6 @@
     "url": "https://github.com/hiccup444/web-shader-bridge.git",
     "directory": "Packages/com.fieldwork.web-shader-bridge"
   },
-  "documentationUrl": "https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.12/Packages/com.fieldwork.web-shader-bridge/Documentation~/index.md",
-  "changelogUrl": "https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.12/Packages/com.fieldwork.web-shader-bridge/CHANGELOG.md"
+  "documentationUrl": "https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0/Packages/com.fieldwork.web-shader-bridge/Documentation~/index.md",
+  "changelogUrl": "https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0/Packages/com.fieldwork.web-shader-bridge/CHANGELOG.md"
 }

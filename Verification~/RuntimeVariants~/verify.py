@@ -11,6 +11,7 @@ import tarfile
 parser = argparse.ArgumentParser(description="Draw a preloaded shader_feature_local variant after Web conversion.")
 for arg in ("editor", "package", "project"):
     parser.add_argument("--" + arg, required=True, type=Path)
+parser.add_argument("--pipeline", choices=("builtin", "urp"), default="builtin")
 args = parser.parse_args()
 project = args.project.resolve()
 if project.exists() and any(project.iterdir()):
@@ -31,7 +32,13 @@ tar = packages / args.package.name
 shutil.copyfile(args.package, tar)
 with tarfile.open(tar) as archive:
     manifest = json.load(archive.extractfile("package/package.json"))
-(packages / "manifest.json").write_text(json.dumps({"dependencies": {manifest["name"]: "file:" + tar.name}}))
+deps = {manifest["name"]: "file:" + tar.name}
+if args.pipeline == "urp":
+    deps["com.unity.render-pipelines.universal"] = "17.0.4"
+    shader = fixture / "RuntimeVariant.shader"
+    code = shader.read_text().replace("        Pass", '        Tags { "RenderPipeline"="UniversalPipeline" }\n        Pass')
+    shader.write_text(code.replace("            CGPROGRAM", '            Tags { "LightMode"="UniversalForward" }\n            CGPROGRAM'))
+(packages / "manifest.json").write_text(json.dumps({"dependencies": deps}))
 settings = project / "ProjectSettings"
 settings.mkdir()
 (settings / "ProjectVersion.txt").write_text("m_EditorVersion: 6000.0.65f1\n")
@@ -47,7 +54,7 @@ lock = json.loads((packages / "packages-lock.json").read_text())["dependencies"]
 if lock["source"] != "local-tarball" or lock["version"] != "file:" + tar.name:
     raise RuntimeError("The project did not install the supplied tarball.")
 editor_version = re.search(r"Version is '([^ ']+)", build_log).group(1)
-receipt = {"version": manifest["version"], "editor": editor_version, "sha256": sha256(tar.read_bytes()).hexdigest(),
+receipt = {"pipeline": args.pipeline, "version": manifest["version"], "editor": editor_version, "sha256": sha256(tar.read_bytes()).hexdigest(),
     "strict": True, "browsers": {}}
 failures = []
 for browser, script, filename in (("Chrome", "smoke.mjs", "browser.log"), ("Firefox", "firefox.mjs", "firefox.log")):

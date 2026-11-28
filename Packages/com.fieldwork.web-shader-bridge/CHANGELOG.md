@@ -1,7 +1,8 @@
 # Changelog
 
-## 0.3.0-preview.12
+## 0.3.0
 
+- Show when the Web scene list is empty and let developers inspect a material's diagnostic from its review card.
 - Preserve registered runtime keyword variants on Web replacements. Report pass and keyword combinations that a fallback cannot represent.
 - Revert the complete preparation after approving appearance changes, including preparations with only manual approvals.
 

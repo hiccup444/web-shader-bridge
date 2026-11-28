@@ -19,6 +19,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         (Entry entry, Material material, Shader target)[][] pendingGroups = Array.Empty<(Entry, Material, Shader)[]>();
         Shader expandedShader;
         int changePage;
+        bool showMaterialProblem;
         Entry[] safeEntries = Array.Empty<Entry>();
         Material choosing;
         Shader[] choices = Array.Empty<Shader>();
@@ -45,6 +46,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 EditorGUILayout.LabelField("Web render pipeline", pipelineLabel, EditorStyles.wordWrappedLabel);
                 EditorGUILayout.Space();
                 DrawSetup();
+                DrawNewRule();
                 if (!inspected && review == null && !string.IsNullOrEmpty(lastReview))
                     EditorGUILayout.LabelField(lastReview + ". Prepare again for current results.", EditorStyles.wordWrappedMiniLabel);
                 if (EditorUserBuildSettings.activeBuildTarget == BuildTarget.WebGL && module)
@@ -288,9 +290,16 @@ namespace Fieldwork.WebShaderBridge.Editor
                     expandedMaterial = material;
                     choosing = null;
                     showUses = false;
+                    showMaterialProblem = false;
                     expanded = true;
                 }
                 if (!expanded) return;
+                if (!string.IsNullOrEmpty(problem))
+                {
+                    showMaterialProblem = EditorGUILayout.Foldout(showMaterialProblem, "Why this material needs a fix", true);
+                    if (showMaterialProblem) EditorGUILayout.SelectableLabel(problem, EditorStyles.wordWrappedLabel,
+                        GUILayout.Height(EditorStyles.wordWrappedLabel.CalcHeight(new GUIContent(problem), Mathf.Max(160, position.width - 72))));
+                }
                 showUses = EditorGUILayout.Foldout(showUses, "Where this material is used", true);
                 if (showUses)
                     foreach (string use in review.SourcesFor(material))

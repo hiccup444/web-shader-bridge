@@ -1,6 +1,6 @@
 # 0.3.0-preview.12 candidate
 
-Verification paused before release. The published version is preview.11.
+Unpublished candidate. See the [0.3.0 release verification](../0.3.0/Verification.md) for the final package.
 
 | Unity 6000.0.65f1 | Completed |
 | --- | --- |
@@ -11,6 +11,6 @@ With strict variant matching, the converted shader and a fallback with a renamed
 
 Revert restored the original plan after the final appearance approval. A later approval-only preparation kept earlier work, and an external plan edit survived a stale approval click. All 10 focused Editor tests passed.
 
-The URP player and Windows checks, full compiler corpus, remaining integration suites and tagged Git install still need completed runs against this archive.
+The URP player and Windows checks, full compiler corpus, remaining integration suites and tagged Git install were incomplete for this candidate.
 
 Package SHA-256 `c14a7459923bc611bb416d2d3f9d7d5d9156a9dda2164d44916c63aac9397e46`

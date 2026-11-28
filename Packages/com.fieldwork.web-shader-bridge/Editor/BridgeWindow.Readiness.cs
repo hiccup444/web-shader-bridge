@@ -13,6 +13,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         bool stale;
         string pipelineLabel;
         Scene[] dirtyBuildScenes = Array.Empty<Scene>();
+        string[] buildScenes = Array.Empty<string>();
         BuildProfile preparedProfile;
         long[] settingTimes;
         static readonly string[] SettingsFiles = {
@@ -31,13 +32,16 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         void ReadPipeline()
         {
+            buildScenes = Inventory.Scenes();
             dirtyBuildScenes = DirtyBuildScenes();
             pipelineLabel = string.Join(", ", Inventory.WebPipelines().Select(p => !p ? "Built-in" :
                 p.GetType().Name == "UniversalRenderPipelineAsset" ? "Universal (URP)" :
                 p.GetType().Name == "HDRenderPipelineAsset" ? "High Definition (HDRP)" : p.name).Distinct());
         }
 
-        internal bool ReadyToBuild => review != null && applied && !stale && review.errors.Count == 0 && pending.Count == 0 &&
+        internal bool ReadyToBuild => buildScenes.Length != 0 && MaterialsPrepared;
+
+        internal bool MaterialsPrepared => review != null && applied && !stale && review.errors.Count == 0 && pending.Count == 0 &&
             EditorUserBuildSettings.activeBuildTarget == BuildTarget.WebGL;
 
         void CaptureInputs()
@@ -77,7 +81,13 @@ namespace Fieldwork.WebShaderBridge.Editor
         void OnInspectorUpdate()
         {
             if (EditorUserBuildSettings.activeBuildTarget == BuildTarget.WebGL)
-                dirtyBuildScenes = DirtyBuildScenes();
+            {
+                var scenes = Inventory.Scenes();
+                if (!scenes.SequenceEqual(buildScenes)) InvalidatePreparation();
+                buildScenes = scenes;
+                dirtyBuildScenes = scenes.Select(SceneManager.GetSceneByPath)
+                    .Where(scene => scene.IsValid() && scene.isLoaded && scene.isDirty).ToArray();
+            }
             if (review != null && !stale && (dirtyBuildScenes.Length != 0 || preparedProfile != BuildProfile.GetActiveBuildProfile() ||
                 SettingsFiles.Where((f, i) => File.GetLastWriteTimeUtc(f).Ticks != settingTimes[i]).Any()))
                 InvalidatePreparation();

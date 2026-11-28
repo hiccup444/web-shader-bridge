@@ -21,6 +21,8 @@ namespace Fieldwork.WebShaderBridge.Editor
         string report = "";
         bool rules;
         bool showFallback;
+        UnityEngine.Object newRuleFor;
+        Shader newFallback;
         Material[][] unresolved = Array.Empty<Material[]>();
         [MenuItem("Tools/Web Shader Bridge")]
         static void Open() => GetWindow<BridgeWindow>("Web Shader Bridge");
@@ -260,17 +262,18 @@ namespace Fieldwork.WebShaderBridge.Editor
             catch (Exception ex) { report = ex.ToString(); ShowError(ex); }
         }
 
-        void OpenRule(Shader shader, Material material)
+        internal void OpenRule(Shader shader, Material material)
         {
             var project = BridgeSettings.instance;
             int index = project.fallbacks.FindIndex(r => r != null && (material ? r.material == material : !r.material && r.shader == shader));
             if (index < 0)
             {
-                Undo.RecordObject(project, "Add Web shader rule");
-                index = project.fallbacks.Count;
-                project.fallbacks.Add(new FallbackRule { shader = shader, material = material });
-                project.SaveRules();
+                scroll = Vector2.zero;
+                newRuleFor = material ? (UnityEngine.Object)material : shader;
+                newFallback = material ? SharedRule(material)?.fallback : null;
+                return;
             }
+            newRuleFor = null;
             rules = true;
             advanced = true;
             review = null;
@@ -280,6 +283,45 @@ namespace Fieldwork.WebShaderBridge.Editor
             list.isExpanded = true;
             list.GetArrayElementAtIndex(index).isExpanded = true;
             if (Event.current != null) GUIUtility.ExitGUI();
+        }
+
+        static FallbackRule SharedRule(Material material) => BridgeSettings.instance.fallbacks
+            .FirstOrDefault(r => r != null && !r.material && r.shader == material.shader);
+
+        void DrawNewRule()
+        {
+            if (!newRuleFor) return;
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                GUILayout.Label("Web fallback for " + newRuleFor.name, EditorStyles.boldLabel);
+                newFallback = (Shader)EditorGUILayout.ObjectField("Replacement shader", newFallback, typeof(Shader), false);
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    using (new EditorGUI.DisabledScope(!newFallback))
+                        if (GUILayout.Button("Create fallback rule")) CreateRule();
+                    if (GUILayout.Button("Cancel")) newRuleFor = null;
+                }
+            }
+        }
+
+        void CreateRule()
+        {
+            var material = newRuleFor as Material;
+            var shader = newRuleFor as Shader;
+            var project = BridgeSettings.instance;
+            if (!project.fallbacks.Any(r => r != null && (material ? r.material == material : !r.material && r.shader == shader)))
+            {
+                var shared = material ? SharedRule(material) : null;
+                var rule = shared != null && shared.fallback == newFallback
+                    ? JsonUtility.FromJson<FallbackRule>(JsonUtility.ToJson(shared)) : new FallbackRule();
+                rule.material = material;
+                rule.shader = shader;
+                rule.fallback = newFallback;
+                Undo.RecordObject(project, "Add Web shader rule");
+                project.fallbacks.Add(rule);
+                project.SaveRules();
+            }
+            OpenRule(shader, material);
         }
     }
 }

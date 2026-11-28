@@ -46,12 +46,57 @@ namespace Fieldwork.WebShaderBridge.Tests
                 AssetDatabase.ImportAsset(path);
                 window.Run(true, new Audit());
                 window.MarkPrepared();
-                Assert.IsTrue(window.ReadyToBuild);
+                Assert.IsTrue(window.MaterialsPrepared);
                 File.AppendAllText(path, "\n// Material input changed.\n");
                 AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
-                Assert.IsFalse(window.ReadyToBuild);
+                Assert.IsFalse(window.MaterialsPrepared);
             }
             finally { Object.DestroyImmediate(window); }
+        }
+
+        [Test]
+        public void EmptyBuildSceneListKeepsBuildAndRunDisabled()
+        {
+            var saved = EditorBuildSettings.scenes;
+            if (UnityEditor.Build.Profile.BuildProfile.GetActiveBuildProfile()) Assert.Ignore("Uses the shared scene list.");
+            var window = ScriptableObject.CreateInstance<BridgeWindow>();
+            try
+            {
+                EditorBuildSettings.scenes = Array.Empty<EditorBuildSettingsScene>();
+                window.Run(true, new Audit());
+                window.MarkPrepared();
+                Assert.IsTrue(window.MaterialsPrepared);
+                Assert.IsFalse(window.ReadyToBuild);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(window);
+                EditorBuildSettings.scenes = saved;
+            }
+        }
+
+        [Test]
+        public void OpeningAnOverrideKeepsTheSharedFallback()
+        {
+            var source = Shader.Find("Unlit/Color");
+            var material = new Material(source);
+            var shared = new FallbackRule { shader = source, fallback = Shader.Find("Unlit/Texture") };
+            var settings = BridgeSettings.instance;
+            var window = ScriptableObject.CreateInstance<BridgeWindow>();
+            settings.fallbacks.Add(shared);
+            try
+            {
+                int count = settings.fallbacks.Count;
+                window.OpenRule(null, material);
+                Assert.AreEqual(count, settings.fallbacks.Count);
+                Assert.IsFalse(settings.fallbacks.Exists(rule => rule != null && rule.material == material));
+            }
+            finally
+            {
+                settings.fallbacks.Remove(shared);
+                UnityEngine.Object.DestroyImmediate(window);
+                UnityEngine.Object.DestroyImmediate(material);
+            }
         }
 
         [Test]

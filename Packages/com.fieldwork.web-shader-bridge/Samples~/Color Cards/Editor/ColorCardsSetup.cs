@@ -20,7 +20,7 @@ namespace Fieldwork.WebShaderBridge.Samples
                     properties = { new PropertyMap { from = "_Ink", to = "_Color" } } });
                 settings.SaveRules();
             }
-            Debug.Log("Add the imported ColorCards scene to the Web profile, then Preview and Apply.");
+            Debug.Log("Add the imported ColorCards scene to the Web profile, then open Tools > Web Shader Bridge and choose Prepare for Web.");
         }
     }
 }

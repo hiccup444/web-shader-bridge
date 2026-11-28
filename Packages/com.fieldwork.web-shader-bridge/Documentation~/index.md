@@ -12,7 +12,7 @@ Right-click a material, shader or Shader Graph in the Project window and choose 
 
 Under **Advanced options**, use **Report a problem** to save a text file with the Editor version, build profile, scene paths and audit findings. Review it before attaching it to an issue.
 
-Commit `ProjectSettings/WebShaderBridge.asset` and `Assets/WebShaderBridge`. **Scan** and **Preview** write the audit log to `Library/WebShaderBridge/audit.txt`. Under **Advanced options**, **Scan** checks originals, **Preview** tests fixes and **Apply** saves the reviewed plan. Canceling a scan leaves the saved plan intact. Apply again after removing a rule to drop its generated assets. Changes to shader inputs or keywords may need another approval.
+Commit `ProjectSettings/WebShaderBridge.asset` and `Assets/WebShaderBridge`. **Scan** and **Preview** write the audit log to `Library/WebShaderBridge/audit.txt`. Under **Advanced options**, **Scan** checks originals, **Preview** tests fixes and **Apply** saves the reviewed plan. Canceling a scan leaves the saved plan intact. Apply again after removing a rule to drop its generated assets. Changes to shader inputs or keywords may need another approval. After upgrading from a preview, prepare again if a replaced shader has entries in a Shader Variant Collection.
 
 ## URP settings
 
@@ -79,7 +79,7 @@ Before removing the package, revert the last preparation if you want the previou
 
 ## Upgrade an older install
 
-If your Git dependency points to the repository root, replace its URL in `Packages/manifest.json` with the one in the [quick start](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.12/README.md#quick-start).
+If your Git dependency points to the repository root, replace its URL in `Packages/manifest.json` with the one in the [quick start](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0/README.md#quick-start).
 
 ## Batch mode
 
@@ -95,4 +95,4 @@ Import **Color Cards** from the **Samples** tab. Open `ColorCards.unity`, add it
 
 ## Tests
 
-Install Unity Test Framework, add `com.fieldwork.web-shader-bridge` to `testables` in `Packages/manifest.json` and switch to Web. In Edit Mode, run **Fieldwork.WebShaderBridge.Editor.Tests**. [Build and browser tests](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.12/Verification~/README.md)
+Install Unity Test Framework, add `com.fieldwork.web-shader-bridge` to `testables` in `Packages/manifest.json` and switch to Web. In Edit Mode, run **Fieldwork.WebShaderBridge.Editor.Tests**. [Build and browser tests](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0/Verification~/README.md)

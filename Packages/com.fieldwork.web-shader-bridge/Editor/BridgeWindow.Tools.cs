@@ -68,6 +68,11 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         void DrawFixes()
         {
+            if (buildScenes.Length == 0)
+            {
+                EditorGUILayout.HelpBox("No scenes are enabled for Web. Add your scenes in File > Build Profiles before building.", MessageType.Warning);
+                if (GUILayout.Button("Open Build Profiles")) EditorApplication.ExecuteMenuItem("File/Build Profiles");
+            }
             EditorGUILayout.LabelField("Apply verified shader edits and required Web quality settings. Review changes to appearance separately.", EditorStyles.wordWrappedMiniLabel);
             if (dirtyBuildScenes.Length > 0)
                 EditorGUILayout.HelpBox("Save the changes in " + string.Join(", ", dirtyBuildScenes.Select(s => s.name)) + " before checking its materials.", MessageType.Warning);

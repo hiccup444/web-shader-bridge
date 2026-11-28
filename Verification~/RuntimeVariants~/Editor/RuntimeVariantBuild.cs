@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using Fieldwork.WebShaderBridge.Editor;
 using UnityEditor;
+using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -22,6 +23,17 @@ namespace Fieldwork.WebShaderBridge.Verification
 
         public static void Run()
         {
+            var urp = Type.GetType("UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset, Unity.RenderPipelines.Universal.Runtime");
+            if (urp != null)
+            {
+                var data = ScriptableObject.CreateInstance("UniversalRendererData");
+                AssetDatabase.CreateAsset(data, "Assets/Forward.asset");
+                var asset = (RenderPipelineAsset)urp.GetMethod("Create", new[] {data.GetType().BaseType}).Invoke(null, new object[] {data});
+                AssetDatabase.CreateAsset(asset, "Assets/Pipeline.asset");
+                GraphicsSettings.defaultRenderPipeline = asset;
+                Debug.Log("VERIFIED URP " + PackageInfo.FindForAssembly(urp.Assembly).version);
+            }
+            var pass = urp == null ? PassType.Normal : PassType.ScriptableRenderPipeline;
             const string sourcePath = "Assets/Fixture/RuntimeVariant.shader";
             var source = AssetDatabase.LoadAssetAtPath<Shader>(sourcePath);
             var card = new Material(source);
@@ -37,7 +49,7 @@ namespace Fieldwork.WebShaderBridge.Verification
 
             var variants = new ShaderVariantCollection();
             foreach (var shader in new[] { source, fallbackSource })
-                if (!variants.Add(new ShaderVariantCollection.ShaderVariant(shader, PassType.Normal, "RUNTIME_RED")))
+                if (!variants.Add(new ShaderVariantCollection.ShaderVariant(shader, pass, "RUNTIME_RED")))
                     throw new Exception("Missing source variant on " + shader.name);
             AssetDatabase.CreateAsset(variants, "Assets/Runtime.shadervariants");
             using (var graphics = new SerializedObject(GraphicsSettings.GetGraphicsSettings()))
@@ -67,7 +79,7 @@ namespace Fieldwork.WebShaderBridge.Verification
             settings.SaveRules();
             var audit = Audit.Run(new[] { path }, true, false);
             if (audit.errors.Count != 0 || audit.recipe.entries.Count != 2 || audit.recipe.entries.Count(e => e.convert) != 1 ||
-                !audit.programs[source].collection[PassType.Normal].Any(row => row.SequenceEqual(new[] { "RUNTIME_RED" })))
+                !audit.programs[source].collection[pass].Any(row => row.SequenceEqual(new[] { "RUNTIME_RED" })))
                 throw new Exception("Expected a converted material and a preloaded source variant.\n" + audit.Text);
             WebBuild.Apply(audit);
             var build = BuildPipeline.BuildPlayer(new[] { path }, "Players/Web", BuildTarget.WebGL, BuildOptions.None);
