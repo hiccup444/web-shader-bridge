@@ -44,6 +44,7 @@ try {
     const context=contexts[0].context;
     await command("browsingContext.navigate",{context,url:"http://127.0.0.1:"+server.address().port,wait:"none"});
     for(let i=0;i<240 && !messages.some(m=>m.includes(marker+" "));i++) await delay(500);
+    if (marker==="COLOR_CARDS") await delay(1000);
     const info=await command("script.evaluate",{target:{context},awaitPromise:false,expression:
         "(() => {const gl=document.querySelector('canvas')?.getContext('webgl2');return gl ? gl.getParameter(gl.VERSION)+' / '+gl.getParameter(gl.RENDERER) : 'No WebGL 2 context';})()"});
     messages.push("Browser GPU "+info.result?.value);

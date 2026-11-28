@@ -1,5 +1,6 @@
 using System.Collections;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Fieldwork.WebShaderBridge.Verification
 {
@@ -10,6 +11,8 @@ namespace Fieldwork.WebShaderBridge.Verification
 
         IEnumerator Start()
         {
+            while (Application.platform == RuntimePlatform.WebGLPlayer && !SplashScreen.isFinished)
+                yield return null;
             yield return null;
             var center = Resources.Load<Material>("ColorCards/Converted");
             var right = Resources.Load<Material>("ColorCards/Fallback");
