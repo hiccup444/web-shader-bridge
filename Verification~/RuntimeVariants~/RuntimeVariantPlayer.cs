@@ -1,5 +1,6 @@
 using System.Collections;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Fieldwork.WebShaderBridge.Verification
 {
@@ -11,6 +12,8 @@ namespace Fieldwork.WebShaderBridge.Verification
         IEnumerator Start()
         {
             yield return null;
+            var pipeline = GraphicsSettings.currentRenderPipeline;
+            Debug.Log("VARIANT_PIPELINE " + (pipeline ? pipeline.GetType().Name : "Built-in"));
             bool converted = Check(card, "RUNTIME_RED") && card.shader.name.StartsWith("Hidden/Fieldwork/Web/");
             bool fallback = Check(mapped, "MAPPED_RED") && mapped.shader.name == "Fixture/Fallback";
             Debug.Log("RUNTIME_VARIANT " + (converted && fallback ? "PASS " : "FAIL ") + SystemInfo.graphicsDeviceType);

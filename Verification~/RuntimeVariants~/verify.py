@@ -50,22 +50,31 @@ subprocess.run([args.editor, "-batchmode", "-quit", "-projectPath", project, "-b
 build_log = log.read_text(errors="replace")
 if "RUNTIME_VARIANT_BUILD PASS strict=True" not in build_log:
     raise RuntimeError("The player must use strict shader variant matching.")
-lock = json.loads((packages / "packages-lock.json").read_text())["dependencies"][manifest["name"]]
+resolved = json.loads((packages / "packages-lock.json").read_text())["dependencies"]
+lock = resolved[manifest["name"]]
 if lock["source"] != "local-tarball" or lock["version"] != "file:" + tar.name:
     raise RuntimeError("The project did not install the supplied tarball.")
+urp = resolved.get("com.unity.render-pipelines.universal", {}).get("version")
+if args.pipeline == "urp" and (urp != deps["com.unity.render-pipelines.universal"] or
+        "VERIFIED URP " + urp not in build_log.splitlines()):
+    raise RuntimeError("The Editor did not configure the requested URP version.")
+if args.pipeline == "builtin" and urp:
+    raise RuntimeError("Unexpected URP dependency in the Built-in project.")
 editor_version = re.search(r"Version is '([^ ']+)", build_log).group(1)
 receipt = {"pipeline": args.pipeline, "version": manifest["version"], "editor": editor_version, "sha256": sha256(tar.read_bytes()).hexdigest(),
-    "strict": True, "browsers": {}}
+    "strict": True, "urp_version": urp, "browsers": {}}
 failures = []
 for browser, script, filename in (("Chrome", "smoke.mjs", "browser.log"), ("Firefox", "firefox.mjs", "firefox.log")):
     result = subprocess.run(["node", root.parent / "Browser~" / script, project, "RUNTIME_VARIANT"],
         env={**os.environ, "WEB_SHADER_ANGLE": os.getenv("WEB_SHADER_ANGLE", "d3d11")}, creationflags=flags)
     lines = (project / filename).read_text(errors="replace").splitlines()
-    receipt["browsers"][browser] = [s for s in lines if s.startswith(("VARIANT_PIXEL ", "RUNTIME_VARIANT ", "Browser GPU "))]
+    receipt["browsers"][browser] = [s for s in lines if s.startswith(("VARIANT_PIXEL ", "VARIANT_PIPELINE ", "RUNTIME_VARIANT ", "Browser GPU "))]
     pixels = [s for s in lines if s.startswith("VARIANT_PIXEL ")]
     shaders = [s.split()[1] for s in pixels]
-    if result.returncode or len(shaders) != 2 or "Fixture/Fallback" not in shaders or not any(
-            shader.startswith("Hidden/Fieldwork/Web/") for shader in shaders):
+    pipeline = "UniversalRenderPipelineAsset" if args.pipeline == "urp" else "Built-in"
+    converted = any(shader.startswith("Hidden/Fieldwork/Web/") for shader in shaders)
+    if (result.returncode or lines.count("VARIANT_PIPELINE " + pipeline) != 1 or
+            len(shaders) != 2 or "Fixture/Fallback" not in shaders or not converted):
         failures.append(browser)
 (project / "runtime-variants.json").write_text(json.dumps(receipt, indent=2) + "\n")
 if failures:
