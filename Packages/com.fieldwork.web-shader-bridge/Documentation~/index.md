@@ -7,7 +7,7 @@ Right-click a material, shader or Shader Graph in the Project window and choose 
 ## Prepare a project
 
 1. Install **Web Build Support** for your Editor. Switch to **Web** in **File > Build Profiles** and add your scenes.
-2. Open **Tools > Web Shader Bridge** and click **Prepare for Web**. It checks the materials used by the build. Review the proposed plan and camera texture edits, then choose **Apply changes**. A pipeline with a confirmed custom texture provider needs manual review. **Revert last preparation** restores the previous plan and Web quality settings. It keeps later edits to those files and reports a conflict. Expand the shader under **Review changes to appearance** to compare and approve materials. Group approval covers the materials on the displayed page.
+2. Open **Tools > Web Shader Bridge** and click **Prepare for Web**. It checks the materials used by the build. Review the proposed plan and camera texture edits, then choose **Apply changes**. A pipeline with a confirmed custom texture provider needs manual review. **Revert last preparation** restores the previous plan and Web quality settings. It keeps later edits to those files and reports a conflict. Expand the shader under **Review changes to appearance** to compare and approve materials. Group approval covers the materials on the displayed page. Revert includes the approvals that finished the preparation.
 3. Choose **Build and Run Web**. If you edit materials, scenes or build settings, prepare the project again.
 
 Under **Advanced options**, use **Report a problem** to save a text file with the Editor version, build profile, scene paths and audit findings. Review it before attaching it to an issue.
@@ -26,6 +26,8 @@ Choose the Web quality level on the finding before applying a settings change. T
 | Forward+ with additional light shadows | On affected Windows Chrome versions, lit objects can disappear or the player can freeze. Choose **Use Forward** or **Turn off additional light shadows**. [UUM-79248](https://issuetracker.unity.com/issues/22047), [UUM-111609](https://issuetracker.unity.com/issues/13594) |
 | Scene lighting | Bake indirect lighting for realtime GI. Check directional lightmaps in a WebGL 2 player. For a non-directional bake, change Directional Mode and regenerate lighting. [Unity Web graphics](https://docs.unity3d.com/6000.0/Documentation/Manual/webgl-graphics.html) |
 | HDR, MSAA or bloom | Check these under **Optional speedups** if the player runs slowly. |
+
+Automatic camera texture checks cover Shader Graph and stock URP particle shaders. For handwritten water, refraction and depth-fade shaders, check Opaque Texture or Depth Texture on the Web pipeline and camera. Test the effect in its actual render pass.
 
 For a missing subgraph or a failed Custom Function, choose **Open Shader Graph** to inspect the graph. The project scan uses scene camera overrides and the pass selected by Full Screen Pass or Render Objects.
 
@@ -60,7 +62,7 @@ A candidate can change a renderer list, a shader target or an old URP tag. If Pr
 | Project settings | Preloaded assets, always-included shaders, shader variant collections, and materials or shaders referenced by Web pipelines and renderer features. |
 | Resources and Dynamic Roots | Player Resources are scanned automatically. Register a material, prefab or other asset under **Dynamic Roots** for project-specific loads. Use your normal loading path to ship it. |
 | Renderer features | Meshes and sprites need a color pass for the active renderer. Decals and indexed feature draws use their own passes. A material in Resources can be used only by an explicit pass. |
-| Runtime shaders | Direct shader references retain their original build variants. Register representative materials for string-based loads and script-created materials. Add runtime keyword combinations to a preloaded Shader Variant Collection. |
+| Runtime shaders | Direct shader references retain their original build variants. Register representative materials for string-based loads and script-created materials. Register runtime pass and keyword combinations in a preloaded Shader Variant Collection. Preparation includes them on generated Web shaders. For a fallback with different keywords, map them in the rule and use the replacement names when toggling them at runtime. |
 | Addressables and AssetBundles | Separately built groups, catalogs and bundles need their own Web materials. Test loading the built content by address. |
 
 Substitutions update shared material instances before the first scene's `Awake`. The player holds those assets for its lifetime. Property remaps copy values at startup. If gameplay later writes a property such as `_MainTex`, the replacement must support that name or the script must write its mapped property, such as `_BaseMap`. Test animated properties in the player. Scripts in another `BeforeSceneLoad` callback have no guaranteed order relative to the bridge.
@@ -77,7 +79,7 @@ Before removing the package, revert the last preparation if you want the previou
 
 ## Upgrade an older install
 
-If your Git dependency points to the repository root, replace its URL in `Packages/manifest.json` with the one in the [quick start](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.11/README.md#quick-start).
+If your Git dependency points to the repository root, replace its URL in `Packages/manifest.json` with the one in the [quick start](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.12/README.md#quick-start).
 
 ## Batch mode
 
@@ -93,4 +95,4 @@ Import **Color Cards** from the **Samples** tab. Open `ColorCards.unity`, add it
 
 ## Tests
 
-Install Unity Test Framework, add `com.fieldwork.web-shader-bridge` to `testables` in `Packages/manifest.json` and switch to Web. In Edit Mode, run **Fieldwork.WebShaderBridge.Editor.Tests**. [Build and browser tests](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.11/Verification~/README.md)
+Install Unity Test Framework, add `com.fieldwork.web-shader-bridge` to `testables` in `Packages/manifest.json` and switch to Web. In Edit Mode, run **Fieldwork.WebShaderBridge.Editor.Tests**. [Build and browser tests](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.12/Verification~/README.md)

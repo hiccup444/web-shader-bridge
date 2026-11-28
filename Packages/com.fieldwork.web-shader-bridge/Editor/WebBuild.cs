@@ -28,12 +28,17 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         internal static void Apply(Audit reviewed)
         {
+            WritePlan(ValidateReview(reviewed));
+        }
+
+        internal static Recipe ValidateReview(Audit reviewed)
+        {
             Check(reviewed);
             var current = Audit.Run(Inventory.Scenes(), true, true);
             Check(current);
             string text = current.recipe.Json();
             if (text != reviewed.recipe.Json()) throw new InvalidOperationException("Inputs changed. Preview again before applying.");
-            WritePlan(current.recipe);
+            return current.recipe;
         }
 
         internal static void WritePlan(Recipe recipe)
@@ -116,12 +121,19 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (!table || table.fingerprint != Recipe.Hash(saved) || table.originals.Length != plan.entries.Count ||
                 table.replacements.Length != plan.entries.Count || table.originals.Any(m => !m) || table.replacements.Any(m => !m || !m.shader))
                 throw new BuildFailedException("The Web material table failed to import. Check importer errors, then Preview and Apply.");
+            for (int i = 0; i < plan.entries.Count; i++)
+            {
+                var requested = plan.entries[i].runtimeVariants;
+                if (requested != null && requested.Any(v => !table.runtimeVariants || !table.runtimeVariants.Contains(v.For(table.replacements[i].shader))))
+                    throw new BuildFailedException("The Web runtime variants for " + table.originals[i].name + " failed to import. Prepare for Web again.");
+            }
         }
     }
 
     internal sealed class ProgramUses
     {
         internal bool preserveOriginals, projector;
+        internal string unreadableCollection;
         internal readonly Dictionary<PassType, List<string[]>> collection = new Dictionary<PassType, List<string[]>>();
         public readonly List<string[]> kept = new List<string[]>();
         public readonly List<string[]> replaced = new List<string[]>();
@@ -162,6 +174,16 @@ namespace Fieldwork.WebShaderBridge.Editor
             {
                 var audit = WebBuild.Verify(options.scenes ?? Inventory.Scenes());
                 programs = audit.programs;
+                foreach (var entry in audit.recipe.entries.Where(e => !e.convert && e.runtimeVariants != null))
+                {
+                    var uses = programs[entry.shader.Load<Shader>()];
+                    foreach (var variant in entry.runtimeVariants)
+                    {
+                        if (!uses.collection.TryGetValue(variant.pass, out var keys))
+                            uses.collection[variant.pass] = keys = new List<string[]>();
+                        keys.Add(variant.keywords);
+                    }
+                }
                 // Unity replays probe errors while serializing even fully stripped shaders.
                 foreach (var item in programs)
                     if (item.Value.replaced.Count > 0) ShaderUtil.ClearShaderMessages(item.Key);

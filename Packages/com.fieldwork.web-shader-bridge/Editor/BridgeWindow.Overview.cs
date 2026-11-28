@@ -10,6 +10,8 @@ namespace Fieldwork.WebShaderBridge.Editor
     {
         readonly Dictionary<(Material, bool), Shader[]> suggestions = new Dictionary<(Material, bool), Shader[]>();
         readonly Dictionary<Material, string> accepted = new Dictionary<Material, string>();
+        string approvalPreparationId;
+        (string hash, string identity) reviewedPlan;
         List<Entry> pending = new List<Entry>();
         Material[] earlierStandard = Array.Empty<Material>();
         bool showEarlierStandard, showSafe;
@@ -182,9 +184,11 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         void Prepare(Material approvedMaterial = null, Shader approvedTarget = null)
         {
+            string preparation = approvalPreparationId;
             Run(true);
             if (approvedMaterial && approvedTarget && review != null && !review.unresolved.Contains(approvedMaterial))
             {
+                approvalPreparationId = preparation;
                 var entry = review.recipe.entries.SingleOrDefault(e => !e.convert && e.material.Key == AssetKey.Of(approvedMaterial).Key &&
                     e.shader.Load<Shader>() == approvedTarget);
                 if (entry != null) accepted[approvedMaterial] = JsonUtility.ToJson(entry);
@@ -199,13 +203,17 @@ namespace Fieldwork.WebShaderBridge.Editor
         {
             try
             {
-                WebBuild.Apply(review);
+                RequireCurrentReview();
+                var validated = WebBuild.ValidateReview(review);
+                WebFixes.ApplyReviewed(validated, () => WebBuild.WritePlan(validated), reviewedPlan, approvalPreparationId);
+                reviewedPlan = WebFixes.PlanIdentity();
                 message = null;
                 MarkPrepared();
                 pending.Clear();
                 counts = WebPreparation.Counts(review, pending);
             }
             catch (Exception ex) { review = null; applied = false; report = ex.ToString(); ShowError(ex); }
+            finally { revertAvailable = WebFixes.CanRevert; }
         }
 
         void DrawIssues()
@@ -495,13 +503,24 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         void ApproveChanges(IEnumerable<Entry> entries)
         {
-            message = null;
-            foreach (var entry in entries) accepted[entry.material.Load<Material>()] = JsonUtility.ToJson(entry);
-            pending = WebPreparation.NeedsReview(review, accepted);
-            counts = WebPreparation.Counts(review, pending);
-            GroupChanges();
-            if (pending.Count == 0 && review.errors.Count == 0) Save();
+            try
+            {
+                RequireCurrentReview();
+                message = null;
+                foreach (var entry in entries) accepted[entry.material.Load<Material>()] = JsonUtility.ToJson(entry);
+                pending = WebPreparation.NeedsReview(review, accepted);
+                counts = WebPreparation.Counts(review, pending);
+                GroupChanges();
+                if (pending.Count == 0 && review.errors.Count == 0) Save();
+            }
+            catch (Exception ex) { InvalidatePreparation(); ShowError(ex); }
             GUIUtility.ExitGUI();
+        }
+
+        void RequireCurrentReview()
+        {
+            if (review == null || stale) throw new InvalidOperationException("The project changed since the review. Prepare again before approving changes.");
+            WebFixes.RequirePlanIdentity(reviewedPlan);
         }
     }
 }

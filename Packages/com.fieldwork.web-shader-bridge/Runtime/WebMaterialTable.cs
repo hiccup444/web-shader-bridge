@@ -6,6 +6,7 @@ namespace Fieldwork.WebShaderBridge
     {
         public Material[] originals = new Material[0];
         public Material[] replacements = new Material[0];
+        public ShaderVariantCollection runtimeVariants;
         public string fingerprint;
 
 #if UNITY_WEBGL && !UNITY_EDITOR

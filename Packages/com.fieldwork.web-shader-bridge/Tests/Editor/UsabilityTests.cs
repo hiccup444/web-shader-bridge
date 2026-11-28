@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
@@ -13,6 +14,7 @@ namespace Fieldwork.WebShaderBridge.Tests
     public class UsabilityTests
     {
         const string Journal = "Library/WebShaderBridge/last-fix.json";
+        const string Pending = "Library/WebShaderBridge/fix-in-progress.json";
         string directory;
         string previousJournal;
 
@@ -185,6 +187,114 @@ namespace Fieldwork.WebShaderBridge.Tests
             finally { WebBuild.RestorePlan(original); }
         }
 
+        static string SavedPlan() => File.Exists(Recipe.PathName) ? File.ReadAllText(Recipe.PathName) : "";
+
+        Entry Replacement(string name)
+        {
+            var material = new Material(Shader.Find("Unlit/Color"));
+            AssetDatabase.CreateAsset(material, directory + "/" + name + ".mat");
+            return new Entry { material = AssetKey.Of(material), shader = AssetKey.Of(Shader.Find("Sprites/Default")), properties = new List<PropertyMap>() };
+        }
+
+        [TestCase("completed")]
+        [TestCase("failed")]
+        [TestCase("interrupted")]
+        public void FinalApprovalPreservesPreparationRevert(string outcome)
+        {
+            if (File.Exists(Pending)) Assert.Ignore("Use a test project with no interrupted preparation.");
+            string original = SavedPlan();
+            string preparation = Guid.NewGuid().ToString("N");
+            var audit = new Audit();
+            var first = Replacement("Prepared");
+            audit.recipe.entries.Add(first);
+            audit.errors.Add("Another material still needs work.");
+            try
+            {
+                WebFixes.Apply(() => audit, out _, new Dictionary<Material, string> { { first.material.Load<Material>(), JsonUtility.ToJson(first) } },
+                    preparationId: preparation);
+                string prepared = SavedPlan();
+                string previous = File.ReadAllText(Journal);
+                var approved = JsonUtility.FromJson<Recipe>(prepared);
+                approved.entries.Add(Replacement("Approved"));
+                if (outcome == "completed")
+                {
+                    WebFixes.ApplyReviewed(approved, () => WebBuild.WritePlan(approved), WebFixes.PlanIdentity(), preparation);
+                    Assert.AreEqual(approved.Json(), SavedPlan());
+                }
+                else
+                {
+                    string checkpoint = null;
+                    Assert.Throws<IOException>(() => WebFixes.ApplyReviewed(approved, () =>
+                    {
+                        checkpoint = File.ReadAllText(Pending);
+                        WebBuild.WritePlan(approved);
+                        throw new IOException("Approval failed before committing its recovery record.");
+                    }, WebFixes.PlanIdentity(), preparation));
+                    Assert.AreEqual(prepared, SavedPlan());
+                    Assert.AreEqual(previous, File.ReadAllText(Journal));
+                    if (outcome == "interrupted")
+                    {
+                        WebBuild.WritePlan(approved);
+                        Recipe.Write(Pending, checkpoint);
+                        WebFixes.Revert();
+                        Assert.AreEqual(prepared, SavedPlan());
+                        Assert.AreEqual(previous, File.ReadAllText(Journal));
+                    }
+                }
+                Assert.IsFalse(File.Exists(Pending));
+                WebFixes.Revert();
+                Assert.AreEqual(original, SavedPlan());
+            }
+            finally
+            {
+                if (File.Exists(Pending)) File.Delete(Pending);
+                WebBuild.RestorePlan(original);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void NewPreparationApprovalProtectsThePreviousPlan(bool editedAfterReview)
+        {
+            string original = SavedPlan();
+            var prior = new Audit();
+            var first = Replacement("EarlierApproval");
+            prior.recipe.entries.Add(first);
+            prior.errors.Add("Keep other previously approved materials.");
+            try
+            {
+                var approval = new Dictionary<Material, string> { { first.material.Load<Material>(), JsonUtility.ToJson(first) } };
+                WebFixes.Apply(() => prior, out _, approval, preparationId: "previous-preparation");
+                string previousPlan = SavedPlan();
+                string journal = File.ReadAllText(Journal);
+                var later = new Audit();
+                later.recipe.entries.Add(first);
+                later.recipe.entries.Add(Replacement("LaterApproval"));
+                WebFixes.Apply(() => later, out _, preparationId: "new-approval-only-preparation");
+                Assert.AreEqual(journal, File.ReadAllText(Journal));
+                Assert.AreEqual(previousPlan, SavedPlan());
+                var reviewed = WebFixes.PlanIdentity();
+                var recipe = JsonUtility.FromJson<Recipe>(previousPlan);
+                recipe.entries.Add(later.recipe.entries[1]);
+                if (editedAfterReview)
+                {
+                    File.AppendAllText(Recipe.PathName, "\n");
+                    var error = Assert.Throws<InvalidOperationException>(() => WebFixes.ApplyReviewed(recipe,
+                        () => Assert.Fail("The stale approval wrote a plan."), reviewed, "new-approval-only-preparation"));
+                    StringAssert.Contains("changed since the review", error.Message);
+                    Assert.AreEqual(previousPlan + "\n", SavedPlan());
+                    Assert.AreEqual(journal, File.ReadAllText(Journal));
+                }
+                else
+                {
+                    WebFixes.ApplyReviewed(recipe, () => WebBuild.WritePlan(recipe), reviewed, "new-approval-only-preparation");
+                    WebFixes.Revert();
+                    Assert.AreEqual(previousPlan, SavedPlan());
+                }
+            }
+            finally { WebBuild.RestorePlan(original); }
+        }
+
         [Test]
         public void PackKeepsExistingSharedAndMaterialRules()
         {
@@ -246,14 +356,16 @@ namespace Fieldwork.WebShaderBridge.Tests
         }
 
 #if FIELDWORK_TEST_URP
-        [TestCase(true)]
-        [TestCase(false)]
-        public void CameraTextureRepairsRestoreQualityAndDesktopPipeline(bool cancel)
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        public void CameraTextureRepairsRestoreQualityAndDesktopPipeline(bool cancel, bool approveAfterRepair)
         {
             var pipeline = GraphicsSettings.defaultRenderPipeline;
             if (!pipeline || pipeline.GetType().Name != "UniversalRenderPipelineAsset") Assert.Ignore("Requires a configured URP Web project.");
             var quality = QualitySettings.GetQualitySettings();
             string before = EditorJsonUtility.ToJson(quality);
+            string originalPlan = SavedPlan();
             var audit = new Audit();
             using var data = new SerializedObject(pipeline);
             foreach (string field in new[] { "m_RequireDepthTexture", "m_RequireOpaqueTexture" })
@@ -276,7 +388,8 @@ namespace Fieldwork.WebShaderBridge.Tests
                 if (cancel) Assert.Throws<OperationCanceledException>(() => WebFixes.Apply(Scan, out _));
                 else
                 {
-                    string summary = WebFixes.Apply(Scan, out _);
+                    string preparation = Guid.NewGuid().ToString("N");
+                    string summary = WebFixes.Apply(Scan, out _, preparationId: preparation);
                     StringAssert.Contains("Remaining issues: 1", summary);
                     Assert.AreNotEqual(before, EditorJsonUtility.ToJson(quality));
                     foreach (int row in Inventory.WebLevels())
@@ -287,14 +400,23 @@ namespace Fieldwork.WebShaderBridge.Tests
                         Assert.IsTrue(settings.FindProperty("m_RequireDepthTexture").boolValue);
                         Assert.IsTrue(settings.FindProperty("m_RequireOpaqueTexture").boolValue);
                     }
+                    if (approveAfterRepair)
+                    {
+                        var plan = originalPlan.Length == 0 ? new Recipe() : JsonUtility.FromJson<Recipe>(originalPlan);
+                        plan.entries.Add(Replacement("TextureRepairApproval"));
+                        WebFixes.ApplyReviewed(plan, () => WebBuild.WritePlan(plan), WebFixes.PlanIdentity(), preparation);
+                        Assert.AreEqual(plan.Json(), SavedPlan());
+                    }
                     WebFixes.Revert();
                 }
+                Assert.AreEqual(originalPlan, SavedPlan());
                 Assert.AreEqual(before, EditorJsonUtility.ToJson(quality));
                 Assert.AreEqual(pipeline, GraphicsSettings.defaultRenderPipeline);
                 Assert.IsFalse(data.FindProperty("m_RequireDepthTexture").boolValue);
             }
             finally
             {
+                if (approveAfterRepair && originalPlan != SavedPlan()) WebBuild.RestorePlan(originalPlan);
                 if (before != EditorJsonUtility.ToJson(quality))
                 {
                     EditorJsonUtility.FromJsonOverwrite(before, quality);

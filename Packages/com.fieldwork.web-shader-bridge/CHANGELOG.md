@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0-preview.12
+
+- Preserve registered runtime keyword variants on Web replacements. Report pass and keyword combinations that a fallback cannot represent.
+- Revert the complete preparation after approving appearance changes, including preparations with only manual approvals.
+
 ## 0.3.0-preview.11
 
 - Prepare for Web shows proposed edits before saving. The dashboard groups materials by shader and lets you review each appearance change.

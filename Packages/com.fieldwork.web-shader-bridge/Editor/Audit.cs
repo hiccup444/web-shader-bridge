@@ -155,6 +155,12 @@ namespace Fieldwork.WebShaderBridge.Editor
                 foreach (var pipeline in pipelines.Where(p => p)) qualityFindings.AddRange(UrpSettings.Review(pipeline));
             }
             var covered = new HashSet<Shader>();
+            foreach (string path in inventory.used.OrderBy(p => p, StringComparer.Ordinal))
+            {
+                if (AssetDatabase.GetMainAssetTypeAtPath(path) == typeof(ShaderVariantCollection) || path.EndsWith(".asset", StringComparison.OrdinalIgnoreCase))
+                    foreach (var collection in AssetDatabase.LoadAllAssetsAtPath(path).OfType<ShaderVariantCollection>())
+                        InspectCollection(collection, path, covered);
+            }
             var shaders = new List<Shader>();
             int index = 0;
             foreach (var item in inventory.paths.OrderBy(x => x.Key, StringComparer.Ordinal))
@@ -176,10 +182,6 @@ namespace Fieldwork.WebShaderBridge.Editor
                         effectNotes.Add(note);
                         notes.Add(note);
                     }
-                }
-                if (type == typeof(ShaderVariantCollection))
-                {
-                    if (used) InspectCollection(path, covered);
                 }
                 if (path.EndsWith(".vfx", StringComparison.OrdinalIgnoreCase))
                     Problem(used, path + ": VFX Graph needs compute shaders. Replace this effect with a Particle System (Shuriken) or a mesh animation in the Web build.");
@@ -246,9 +248,8 @@ namespace Fieldwork.WebShaderBridge.Editor
             }
         }
 
-        void InspectCollection(string path, HashSet<Shader> covered)
+        void InspectCollection(ShaderVariantCollection collection, string path, HashSet<Shader> covered)
         {
-            var collection = AssetDatabase.LoadAssetAtPath<ShaderVariantCollection>(path);
             using var data = new SerializedObject(collection);
             var entries = data.FindProperty("m_Shaders");
             bool recognized = entries != null && entries.isArray;
@@ -281,7 +282,12 @@ namespace Fieldwork.WebShaderBridge.Editor
             foreach (var dependency in AssetDatabase.GetDependencies(path, true))
             {
                 var shader = AssetDatabase.LoadAssetAtPath<Shader>(dependency);
-                if (shader) { Uses(shader).preserveOriginals = true; covered.Add(shader); }
+                if (shader)
+                {
+                    Uses(shader).preserveOriginals = true;
+                    Uses(shader).unreadableCollection = path;
+                    covered.Add(shader);
+                }
             }
             notes.Add(path + ": could not enumerate every collection entry. Keeping its original shaders. Verify the requested variants in your Web player.");
         }
@@ -440,7 +446,36 @@ namespace Fieldwork.WebShaderBridge.Editor
             try
             {
                 var targetKeys = DeclaredKeywords(replacement);
+                RuntimeVariant[] runtimeVariants = null;
+                if (used && recordPlan && source && programs.TryGetValue(source, out var uses))
+                {
+                    try { runtimeVariants = ReplacementVariants(source, target, uses, targetKeys, rule?.keywords, convert); }
+                    catch (ArgumentException ex)
+                    {
+                        Problem(true, label + "\n" + ex.Message +
+                            "\nChoose a fallback with the same pass or map renamed keywords in the fallback rule. For a different pass layout, keep the source collection in the desktop build and preload a collection authored for the fallback in the Web Build Profile.", material);
+                        return;
+                    }
+                }
                 var failure = Check(target, targetKeys);
+                if (runtimeVariants != null && failure == null)
+                {
+                    var allSamplers = new HashSet<(string name, string kind)>(samplers);
+                    var allFallbacks = new HashSet<string>(authoredFallbacks);
+                    foreach (var variant in runtimeVariants)
+                    {
+                        failure = Check(target, variant.keywords);
+                        if (failure != null)
+                        {
+                            failure = "Runtime variant " + variant.pass + " [" + string.Join(" ", variant.keywords) + "]: " + failure;
+                            break;
+                        }
+                        allSamplers.UnionWith(samplers);
+                        allFallbacks.UnionWith(authoredFallbacks);
+                    }
+                    samplers.UnionWith(allSamplers);
+                    authoredFallbacks.UnionWith(allFallbacks);
+                }
                 if (failure != null)
                 {
                     bool canTryWeb = convert && !webOnly && compiler.vertexLimit.Contains(target);
@@ -455,7 +490,8 @@ namespace Fieldwork.WebShaderBridge.Editor
                     Problem(used, label + "\nThe Web copy still reads the optional integer texture. Review its includes or choose a fallback.", material);
                     return;
                 }
-                InspectGraph(target, material, samplers, used, label, targetKeys, normal, passes, overrideQueue: replacement.rawRenderQueue, fallbackNames: authoredFallbacks);
+                InspectGraph(target, material, samplers, used, label, targetKeys, normal, passes, overrideQueue: replacement.rawRenderQueue,
+                    fallbackNames: authoredFallbacks, runtimeVariants: runtimeVariants);
                 ObserveSamplers(target, replacement, samplers, convert ? source : null);
                 string change = convert ? diff : string.Join("\n", maps.Select(m => m.from + " -> " + m.to));
                 if (rule?.keywords != null)
@@ -497,6 +533,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     standardLit = rule?.standardLit == true,
                     standardParticles = rule?.standardParticles == true,
                     keywords = rule?.keywords,
+                    runtimeVariants = runtimeVariants,
                     inputHash = Recipe.Hash(
                         inputs.Fingerprint(source) + "|" + inputs.Fingerprint(shader) + "|" +
                         string.Join(" ", keys) + "|" + string.Join(" ", targetKeys) + "|" + change)
@@ -530,7 +567,8 @@ namespace Fieldwork.WebShaderBridge.Editor
         }
 
         void InspectGraph(Shader graph, Material material, IEnumerable<(string name, string kind)> samplers, bool used, string label,
-            string[] keywords, bool normal, HashSet<int> passes, bool feature = false, int overrideQueue = -1, HashSet<string> fallbackNames = null)
+            string[] keywords, bool normal, HashSet<int> passes, bool feature = false, int overrideQueue = -1,
+            HashSet<string> fallbackNames = null, RuntimeVariant[] runtimeVariants = null)
         {
             if (graphResources == null || !graph) return;
             HashSet<GraphCamera> cameras = null;
@@ -557,7 +595,8 @@ namespace Fieldwork.WebShaderBridge.Editor
                     context.rendererPasses.TryGetValue((pipeline, renderer, consumer), out var configured);
                     relevant = configured;
                 }
-                foreach (var keys in MaterialVariants(graph, keywords, material && material.enableInstancing))
+                var sets = (runtimeVariants ?? Array.Empty<RuntimeVariant>()).Select(v => v.keywords).Prepend(keywords);
+                foreach (var keys in sets.SelectMany(set => MaterialVariants(graph, set, material && material.enableInstancing)))
                 {
                     if (projectors != null && projectors.Contains(cam) && texture != GraphResources.Depth)
                     {
@@ -649,6 +688,48 @@ namespace Fieldwork.WebShaderBridge.Editor
             yield return keys;
             if (instancing && shader && shader.keywordSpace.FindKeyword("INSTANCING_ON").isValid && !keys.Contains("INSTANCING_ON"))
                 yield return keys.Append("INSTANCING_ON").ToArray();
+        }
+
+        internal static RuntimeVariant[] ReplacementVariants(Shader source, Shader target, ProgramUses uses,
+            string[] targetKeys, List<KeywordMap> maps, bool convert)
+        {
+            if (uses.unreadableCollection != null)
+                throw new ArgumentException("Unity could not read all runtime variants for " + source.name + " in " + uses.unreadableCollection + ".");
+            if (uses.collection.Count == 0) return null;
+            var variants = new List<RuntimeVariant>();
+            foreach (var pair in uses.collection.OrderBy(p => (int)p.Key))
+            {
+                var unique = new SortedDictionary<string, RuntimeVariant>(StringComparer.Ordinal);
+                foreach (var original in pair.Value)
+                {
+                    var keys = new HashSet<string>(original, StringComparer.Ordinal);
+                    if (!convert)
+                    {
+                        keys.UnionWith(targetKeys.Where(k => !source.keywordSpace.FindKeyword(k).isValid));
+                        if (maps != null)
+                        {
+                            keys.ExceptWith(maps.Where(m => m.operation == KeywordMap.Operation.Copy && !target.keywordSpace.FindKeyword(m.from).isValid).Select(m => m.from));
+                            foreach (var map in maps)
+                            {
+                                bool enabled = map.operation == KeywordMap.Operation.Copy ? original.Contains(map.from) :
+                                    map.operation == KeywordMap.Operation.Enable;
+                                if (enabled) keys.Add(map.to);
+                                else keys.Remove(map.to);
+                            }
+                        }
+                    }
+                    var variant = new RuntimeVariant { pass = pair.Key, keywords = keys.OrderBy(k => k, StringComparer.Ordinal).ToArray() };
+                    try { variant.For(target); }
+                    catch (ArgumentException ex)
+                    {
+                        throw new ArgumentException("Cannot retain " + source.name + " / " + pair.Key + " [" + string.Join(" ", original) +
+                            "] on " + target.name + ": " + ex.Message, ex);
+                    }
+                    unique[string.Join(" ", variant.keywords)] = variant;
+                }
+                variants.AddRange(unique.Values);
+            }
+            return variants.ToArray();
         }
 
         ProgramUses Uses(Shader shader)

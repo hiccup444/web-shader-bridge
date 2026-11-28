@@ -42,6 +42,36 @@ namespace Fieldwork.WebShaderBridge.Tests
 
         [TestCase(false)]
         [TestCase(true)]
+        public void RuntimeVariantsFollowFallbackKeywordsAndMaterialState(bool detail)
+        {
+            var source = Import("Before", Pass("#pragma shader_feature_local _ GAME_RED"));
+            var target = Import("After", Pass("#pragma shader_feature_local _ WEB_RED\n#pragma shader_feature_local _ DETAIL"));
+            var uses = new ProgramUses();
+            uses.collection[PassType.Normal] = new List<string[]> { new[] { "GAME_RED" }, new[] { "GAME_RED" }, Array.Empty<string>() };
+            var maps = new List<KeywordMap> { new KeywordMap { from = "GAME_RED", to = "WEB_RED" } };
+            var rows = Audit.ReplacementVariants(source, target, uses, detail ? new[] { "DETAIL" } : Array.Empty<string>(), maps, false);
+            Assert.AreEqual(2, rows.Length);
+            Assert.IsTrue(rows.All(r => r.pass == PassType.Normal && r.keywords.Contains("DETAIL") == detail));
+            Assert.AreEqual(1, rows.Count(r => r.keywords.Contains("WEB_RED")));
+            Assert.IsFalse(rows.Any(r => r.keywords.Contains("GAME_RED")));
+        }
+
+        [TestCase(PassType.Normal, "MISSING_KEYWORD")]
+        [TestCase(PassType.ShadowCaster, "")]
+        public void RuntimeVariantReportsAnIncompatibleFallback(PassType pass, string keyword)
+        {
+            var source = Import("Before", Pass());
+            var target = Import("After", Pass());
+            var uses = new ProgramUses();
+            uses.collection[pass] = new List<string[]> { keyword.Length == 0 ? Array.Empty<string>() : new[] { keyword } };
+            var error = Assert.Throws<ArgumentException>(() => Audit.ReplacementVariants(source, target, uses, Array.Empty<string>(), null, false));
+            StringAssert.Contains(source.name, error.Message);
+            StringAssert.Contains(target.name, error.Message);
+            StringAssert.Contains(pass.ToString(), error.Message);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public void DuplicateUsePassChecksTheSelectedDonorKeywords(bool expensiveFirst)
         {
             string Group(string key, bool expensive) => Pass("#pragma multi_compile _ " + key +
@@ -102,6 +132,48 @@ namespace Fieldwork.WebShaderBridge.Tests
         }
 
 #if FIELDWORK_TEST_URP
+        [Test]
+        public void RuntimeSoftParticlesRequireDepthOnTheReplacement()
+        {
+            var source = Import("RuntimeCameraSource", Pass("#pragma only_renderers d3d11\n#pragma shader_feature_local _ _SOFTPARTICLES_ON\n#pragma shader_feature_local_fragment _ _SURFACE_TYPE_TRANSPARENT"));
+            var material = new Material(source) { renderQueue = 3000 };
+            AssetDatabase.CreateAsset(material, dir + "/Particles.mat");
+            var variants = new ShaderVariantCollection();
+            variants.Add(new ShaderVariantCollection.ShaderVariant(source, PassType.Normal, "_SOFTPARTICLES_ON", "_SURFACE_TYPE_TRANSPARENT"));
+            AssetDatabase.CreateAsset(variants, dir + "/Runtime.shadervariants");
+            var pipeline = Pipeline(ScriptableObject.CreateInstance("BridgeShaderConsumer"));
+            using var data = new SerializedObject(pipeline);
+            var depth = data.FindProperty("m_RequireDepthTexture");
+            depth.boolValue = false;
+            data.ApplyModifiedPropertiesWithoutUndo();
+            var previous = GraphicsSettings.defaultRenderPipeline;
+            var settings = BridgeSettings.instance;
+            var rule = new FallbackRule { material = material, fallback = Shader.Find("Universal Render Pipeline/Particles/Unlit") };
+            try
+            {
+                GraphicsSettings.defaultRenderPipeline = pipeline;
+                settings.dynamicRoots.Add(material);
+                settings.fallbacks.Add(rule);
+                Audit Check() => Audit.Run(Array.Empty<string>(), true, false, writeReport: false);
+                var initial = Check();
+                Assert.IsTrue(initial.recipe.entries.Any(e => e.material.Key == AssetKey.Of(material).Key), initial.Text);
+                Assert.IsFalse(initial.graphIssues.Any(i => i.material == material && i.blocking));
+                settings.dynamicRoots.Add(variants);
+                var runtime = Check();
+                Assert.IsTrue(runtime.graphIssues.Any(i => i.material == material && i.pipeline == pipeline && i.texture == GraphResources.Depth && i.blocking), runtime.Text);
+                depth.boolValue = true;
+                data.ApplyModifiedPropertiesWithoutUndo();
+                Assert.IsFalse(Check().graphIssues.Any(i => i.material == material && i.pipeline == pipeline && i.texture == GraphResources.Depth && i.blocking));
+            }
+            finally
+            {
+                settings.dynamicRoots.Remove(material);
+                settings.dynamicRoots.Remove(variants);
+                settings.fallbacks.Remove(rule);
+                GraphicsSettings.defaultRenderPipeline = previous;
+            }
+        }
+
         RenderPipelineAsset Pipeline(ScriptableObject feature)
         {
             var renderer = ScriptableObject.CreateInstance("UniversalRendererData");

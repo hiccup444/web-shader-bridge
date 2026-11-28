@@ -82,13 +82,16 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         internal void PrepareProject()
         {
+            approvalPreparationId = null;
             try
             {
                 if (DirtyBuildScenes().Length > 0)
                     throw new InvalidOperationException("Save the changed build scenes and prepare again.");
+                string preparation = Guid.NewGuid().ToString("N");
                 message = WebFixes.Apply(() => Audit.Run(Inventory.Scenes(), true, true, !Application.isBatchMode, writeReport: false), out var audit, accepted,
-                    Application.isBatchMode ? null : summary => EditorUtility.DisplayDialog("Prepare for Web", summary, "Apply changes", "Cancel"));
+                    Application.isBatchMode ? null : summary => EditorUtility.DisplayDialog("Prepare for Web", summary, "Apply changes", "Cancel"), preparation);
                 Run(true, audit);
+                if (review != null) approvalPreparationId = preparation;
                 if (review != null && review.errors.Count == 0 && pending.Count == 0) MarkPrepared();
             }
             catch (OperationCanceledException) { applied = false; message = "Preparation canceled."; }
@@ -98,7 +101,13 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         void RevertPreparation()
         {
-            try { WebFixes.Revert(); message = "Restored the previous Web settings and material plan."; Run(true); }
+            try
+            {
+                WebFixes.Revert();
+                accepted.Clear();
+                message = "Restored the previous Web settings and material plan.";
+                Run(true);
+            }
             catch (Exception e) { ShowError(e); }
             revertAvailable = WebFixes.CanRevert;
         }

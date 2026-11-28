@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace Fieldwork.WebShaderBridge.Editor
@@ -39,6 +40,16 @@ namespace Fieldwork.WebShaderBridge.Editor
     }
 
     [Serializable]
+    internal sealed class RuntimeVariant
+    {
+        public PassType pass;
+        public string[] keywords;
+
+        internal ShaderVariantCollection.ShaderVariant For(Shader shader) =>
+            new ShaderVariantCollection.ShaderVariant(shader, pass, keywords);
+    }
+
+    [Serializable]
     internal class Entry
     {
         public AssetKey material;
@@ -53,6 +64,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         public string inputHash;
         public List<PropertyMap> properties;
         public List<KeywordMap> keywords;
+        public RuntimeVariant[] runtimeVariants;
     }
 
     [Serializable]

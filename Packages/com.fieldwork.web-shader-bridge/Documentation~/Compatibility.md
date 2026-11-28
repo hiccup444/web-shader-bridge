@@ -2,6 +2,8 @@
 
 WebGL 2 (OpenGL ES 3.0) on Unity 6. The baseline is 6000.0.65f1 on Windows x64. Install Web Build Support for the same Editor. Use Built-in or URP across all Web quality levels. The URP player tests used forward rendering.
 
+[Current release verification](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.12/Releases~/0.3.0-preview.12/Verification.md) lists the Editor versions, browsers and GPU tested with this package. Earlier runs are listed below.
+
 | Unity Editor | Pipeline | Tests |
 | --- | --- | --- |
 | 6000.0.65f1 | Built-in and URP 17.0.4 | Clean install, repeat and interrupted Web builds, Chrome and Firefox, Windows after Web. URP 2D sprite lighting, terrain, particles, water, Shader Graph and UI. [Build matrix](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.9/Releases~/0.3.0-preview.4/Verification.md) |

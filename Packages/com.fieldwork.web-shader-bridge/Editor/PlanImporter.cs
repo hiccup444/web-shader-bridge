@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace Fieldwork.WebShaderBridge.Editor
 {
-    [ScriptedImporter(5, "webshaderplan")]
+    [ScriptedImporter(6, "webshaderplan")]
     internal sealed class PlanImporter : ScriptedImporter
     {
         public override void OnImportAsset(AssetImportContext ctx)
@@ -59,6 +59,16 @@ namespace Fieldwork.WebShaderBridge.Editor
                 ctx.AddObjectToAsset("material-" + key, replacement);
                 originals.Add(source);
                 replacements.Add(replacement);
+                if (entry.runtimeVariants != null && entry.runtimeVariants.Length != 0)
+                {
+                    if (!table.runtimeVariants)
+                    {
+                        table.runtimeVariants = new ShaderVariantCollection { name = "Web runtime variants" };
+                        ctx.AddObjectToAsset("runtime-variants", table.runtimeVariants);
+                    }
+                    foreach (var variant in entry.runtimeVariants)
+                        table.runtimeVariants.Add(variant.For(target));
+                }
             }
             table.originals = originals.ToArray();
             table.replacements = replacements.ToArray();

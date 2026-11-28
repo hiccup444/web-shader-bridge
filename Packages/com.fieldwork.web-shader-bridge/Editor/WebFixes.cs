@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using UnityEditor;
 using UnityEditor.Build.Profile;
 using UnityEngine;
@@ -21,6 +22,8 @@ namespace Fieldwork.WebShaderBridge.Editor
             public string profileId, beforeQuality, afterQuality, beforeProfile, afterProfile;
             public bool planChanged;
             public string beforePlan, afterPlan, planGuid;
+            public bool approvalStage;
+            public string beforeApproval, preparationId;
             public List<string> copies = new List<string>();
             public List<string> copyIds = new List<string>();
             public List<string> copyHashes = new List<string>();
@@ -29,6 +32,19 @@ namespace Fieldwork.WebShaderBridge.Editor
         static string Plan() => File.Exists(Recipe.PathName) ? File.ReadAllText(Recipe.PathName) : "";
         static string State(Object obj) => obj ? EditorJsonUtility.ToJson(obj) : "";
         static string Id(Object obj) => obj ? GlobalObjectId.GetGlobalObjectIdSlow(obj).ToString() : "";
+        static string PlanGuid() => File.Exists(Recipe.PathName) ? AssetDatabase.AssetPathToGUID(Recipe.PathName) : "";
+
+        internal static (string hash, string identity) PlanIdentity()
+        {
+            if (!File.Exists(Recipe.PathName)) return default;
+            using var sha = SHA256.Create();
+            string Hash(string path) => Convert.ToBase64String(sha.ComputeHash(File.ReadAllBytes(path)));
+            string meta = Recipe.PathName + ".meta";
+            return (Hash(Recipe.PathName), PlanGuid() + ":" + (File.Exists(meta) ? Hash(meta) : ""));
+        }
+
+        static Object Profile(Change change) => !string.IsNullOrEmpty(change.profileId) && GlobalObjectId.TryParse(change.profileId, out var id)
+            ? GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id) : null;
 
         static Recipe ProposedPlan(Audit audit, IReadOnlyDictionary<Material, string> approvals, string before,
             out int edits, out List<Entry> pending)
@@ -50,9 +66,10 @@ namespace Fieldwork.WebShaderBridge.Editor
             return plan;
         }
 
-        internal static string Apply(Func<Audit> scan, out Audit audit, IReadOnlyDictionary<Material, string> approvals = null, Func<string, bool> confirm = null)
+        internal static string Apply(Func<Audit> scan, out Audit audit, IReadOnlyDictionary<Material, string> approvals = null, Func<string, bool> confirm = null,
+            string preparationId = null)
         {
-            if (File.Exists(Pending)) throw new InvalidOperationException("Revert the interrupted Fix all before applying new changes.");
+            if (File.Exists(Pending)) throw new InvalidOperationException("Revert the interrupted preparation before applying new changes.");
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.WebGL)
                 throw new InvalidOperationException("Switch to Web before applying fixes.");
             var profile = BuildProfile.GetActiveBuildProfile();
@@ -64,7 +81,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 .Where(f => !BridgeSettings.instance.graphTextureProviders.Any(p => p != null && p.pipeline == f.pipeline))
                 .GroupBy(f => (f.pipeline, f.renderer, f.field)).Select(g => g.First()).GroupBy(f => f.pipeline)
                 .SelectMany(g => UrpSettings.Levels(g.Key).Select(level => (level, settings: g.ToArray()))).ToArray();
-            var change = new Change { profileId = Id(custom), beforePlan = Plan() };
+            var change = new Change { profileId = Id(custom), beforePlan = Plan(), preparationId = preparationId };
             if (findings.Length > 0)
             {
                 change.beforeQuality = State(quality);
@@ -139,14 +156,79 @@ namespace Fieldwork.WebShaderBridge.Editor
             }
         }
 
+        internal static void ApplyReviewed(Recipe recipe, Action writeValidatedPlan, (string hash, string identity) reviewedPlan, string preparationId)
+        {
+            if (File.Exists(Pending)) throw new InvalidOperationException("Revert the interrupted preparation before applying new changes.");
+            RequirePlanIdentity(reviewedPlan);
+            string before = Plan();
+            string after = recipe.Json();
+            if (before == after || before.Length == 0 && recipe.entries.Count == 0)
+            {
+                writeValidatedPlan();
+                return;
+            }
+
+            string guid = PlanGuid();
+            var last = File.Exists(Journal) ? JsonUtility.FromJson<Change>(File.ReadAllText(Journal)) : null;
+            bool extend = last != null && !string.IsNullOrEmpty(preparationId) && last.preparationId == preparationId &&
+                before == (last.planChanged ? last.afterPlan : last.beforePlan) &&
+                (string.IsNullOrEmpty(last.planGuid) || last.planGuid == guid) &&
+                (last.copies.Count == 0 || State(QualitySettings.GetQualitySettings()) == last.afterQuality && State(Profile(last)) == last.afterProfile);
+            var change = extend ? last : new Change { beforePlan = before, preparationId = preparationId };
+            change.approvalStage = true;
+            change.beforeApproval = before;
+            change.planChanged = true;
+            change.afterPlan = after;
+            change.planGuid = guid;
+            // The staging record can restore this approval on its own until it becomes the completed journal.
+            Recipe.Write(Pending, JsonUtility.ToJson(change));
+            bool writing = false;
+            try
+            {
+                RequirePlanIdentity(reviewedPlan);
+                writing = true;
+                writeValidatedPlan();
+                if (Plan() != after) throw new InvalidOperationException("The saved Web plan differs from the approved changes. Prepare again.");
+                change.planGuid = PlanGuid();
+                Recipe.Write(Pending, JsonUtility.ToJson(change));
+                if (File.Exists(Journal)) File.Replace(Pending, Journal, null);
+                else File.Move(Pending, Journal);
+            }
+            catch
+            {
+                if (writing) RestoreApproval(change);
+                File.Delete(Pending);
+                throw;
+            }
+        }
+
+        internal static void RequirePlanIdentity((string hash, string identity) reviewedPlan)
+        {
+            if (PlanIdentity() != reviewedPlan)
+                throw new InvalidOperationException("The saved Web plan changed since the review. Prepare again before approving changes.");
+        }
+
+        static void RestoreApproval(Change change)
+        {
+            string current = Plan();
+            if (current != change.beforeApproval && current != change.afterPlan ||
+                !string.IsNullOrEmpty(change.planGuid) && File.Exists(Recipe.PathName) && PlanGuid() != change.planGuid)
+                throw new InvalidOperationException("The saved Web plan changed after the approval. Keep later edits by restoring the plan from version control.");
+            if (current != change.beforeApproval) WebBuild.RestorePlan(change.beforeApproval);
+        }
+
         internal static void Revert()
         {
             string journal = File.Exists(Pending) ? Pending : Journal;
             var change = JsonUtility.FromJson<Change>(File.ReadAllText(journal));
+            if (journal == Pending && change.approvalStage)
+            {
+                RestoreApproval(change);
+                File.Delete(Pending);
+                return;
+            }
             var quality = QualitySettings.GetQualitySettings();
-            Object custom = null;
-            if (!string.IsNullOrEmpty(change.profileId) && GlobalObjectId.TryParse(change.profileId, out var id))
-                custom = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id);
+            var custom = Profile(change);
             bool Matches(string current, string before, string after) => current == before || current == after;
             if (change.copies.Count > 0 && (!Matches(State(quality), change.beforeQuality, change.afterQuality) ||
                 !Matches(State(custom), change.beforeProfile, change.afterProfile)) ||

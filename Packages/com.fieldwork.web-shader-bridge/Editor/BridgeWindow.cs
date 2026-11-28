@@ -155,6 +155,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         {
             comparison.Dispose();
             stale = false;
+            approvalPreparationId = null;
             tiers.Clear();
             suggestions.Clear();
             pending.Clear();
@@ -166,6 +167,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             unresolved = Array.Empty<Material[]>();
             try
             {
+                var savedPlan = WebFixes.PlanIdentity();
                 var audit = completed ?? Audit.Run(Inventory.Scenes(), preview, true, true);
                 unresolved = audit.unresolved.OrderBy(m => AssetDatabase.GetAssetPath(m), StringComparer.Ordinal)
                         .GroupBy(m => m.shader).OrderBy(g => g.Key ? g.Key.name : "", StringComparer.Ordinal)
@@ -174,6 +176,8 @@ namespace Fieldwork.WebShaderBridge.Editor
                 approvalPage = 0;
                 report = (preview ? "Preview" : "Scan") + " - " + audit.errors.Count + " unresolved\n\n" + audit.Text;
                 var choices = preview ? WebPreparation.NeedsReview(audit, accepted) : new List<Entry>();
+                WebFixes.RequirePlanIdentity(savedPlan);
+                reviewedPlan = savedPlan;
                 pending = choices;
                 GroupChanges();
                 counts = WebPreparation.Counts(audit, pending);
