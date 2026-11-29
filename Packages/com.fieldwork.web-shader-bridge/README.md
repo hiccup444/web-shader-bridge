@@ -1,9 +1,9 @@
 # Web Shader Bridge
 
-In **File > Build Profiles**, switch to **Web** and add your scenes. Open **Tools > Web Shader Bridge** and click **Prepare for Web**. Compare any suggested replacements, approve the ones you want, then click **Build and Run Web**.
+Switch to Web in File > Build Profiles and add your scenes. To check the whole project, open Tools > Web Shader Bridge and click **Prepare for Web**. You'll get a chance to compare replacements before building. Once you're happy with them, click Build and Run Web to open the player in your browser.
 
-To check one material or Shader Graph, right-click it in the Project window and choose **Web Shader Bridge > Preview for WebGL 2**.
+Already know which material is giving you trouble? Right-click it in the Project window and choose Web Shader Bridge > Preview for WebGL 2. The same menu works for shaders and Shader Graphs.
 
-For a small example, import **Color Cards** from the **Samples** tab. [Set up Color Cards](Documentation~/index.md#color-cards)
+The Color Cards sample has a material that works as is, one that needs a shader edit and one that needs a fallback. You can import it from the Samples tab. [Set up Color Cards](Documentation~/index.md#color-cards)
 
 [Project guide](Documentation~/index.md) | [Compatibility](Documentation~/Compatibility.md) | [Changelog](CHANGELOG.md)
