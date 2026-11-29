@@ -160,7 +160,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             {
                 if (AssetDatabase.GetMainAssetTypeAtPath(path) == typeof(ShaderVariantCollection) || path.EndsWith(".asset", StringComparison.OrdinalIgnoreCase))
                     foreach (var collection in AssetDatabase.LoadAllAssetsAtPath(path).OfType<ShaderVariantCollection>())
-                        InspectCollection(collection, path);
+                        if (inventory.IncludesObject(path, collection)) InspectCollection(collection, path);
             }
             foreach (var entry in programs.Where(p => p.Value.collection.Count > 0))
                 registered.Add(entry.Key, entry.Value.collection.OrderBy(p => (int)p.Key).SelectMany(p => p.Value).ToArray());
@@ -200,16 +200,16 @@ namespace Fieldwork.WebShaderBridge.Editor
                 if (type != typeof(Material) && type != typeof(GameObject) && !path.EndsWith(".asset", StringComparison.OrdinalIgnoreCase)) continue;
                 foreach (var material in inventory.MaterialsAt(path))
                 {
-                    if (!inventory.IncludesMaterial(path, material)) continue;
-                    if (used) covered.Add(material.shader);
-                    string label = (used ? "" : "Prefab only: ") + path + " (" + material.name + ")\nUsed by " + string.Join(", ", item.Value);
+                    if (!inventory.MaterialUse(path, material, out bool inBuild, out var owners)) continue;
+                    if (inBuild) covered.Add(material.shader);
+                    string label = (inBuild ? "" : "Prefab only: ") + path + " (" + material.name + ")\nUsed by " + string.Join(", ", owners);
                     inventory.featurePasses.TryGetValue(material, out var passes);
                     inventory.cameraRenderers.TryGetValue(material, out var cameras);
                     bool projector = urp && inventory.projectors.ContainsKey(material);
                     bool normal = inventory.normalDraws.Contains(material) || passes == null && !projector;
-                    try { InspectMaterial(material, label, used, preview, normal, passes, cameras: cameras); }
+                    try { InspectMaterial(material, label, inBuild, preview, normal, passes, cameras: cameras); }
                     catch (OperationCanceledException) { throw; }
-                    catch (Exception ex) { Problem(used, label + "\n" + ex.Message, material); }
+                    catch (Exception ex) { Problem(inBuild, label + "\n" + ex.Message, material); }
                 }
             }
             foreach (var shader in shaders.Concat(inventory.shaderPasses.Keys).Concat(inventory.featureShaders).Where(s => s).Distinct())

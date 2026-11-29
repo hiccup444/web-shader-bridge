@@ -42,8 +42,10 @@ namespace Fieldwork.WebShaderBridge.Verification
             string compatible = code.Replace("#pragma only_renderers d3d11", "");
             var original = CreateShader("Kept", compatible);
             var collectionOnly = CreateShader("Warmup", compatible);
-            var kept = new Material(original);
-            AssetDatabase.CreateAsset(kept, "Assets/Kept.mat");
+            const string pairPath = "Assets/Pair.asset";
+            AssetDatabase.CreateAsset(new Mesh { name = "Pair" }, pairPath);
+            var kept = new Material(original) { name = "Player" };
+            AssetDatabase.AddObjectToAsset(kept, pairPath);
             var fallbackSource = CreateShader("Desktop", compatible.Replace("#include \"UnityCG.cginc\"",
                 "#include \"UnityCG.cginc\"\n#if defined(SHADER_API_GLES3) && defined(RUNTIME_RED)\n#error Runtime red needs a Web fallback\n#endif"));
             var fallback = CreateShader("Fallback", compatible.Replace("RUNTIME_RED", "MAPPED_RED")
@@ -77,8 +79,9 @@ namespace Fieldwork.WebShaderBridge.Verification
             var visualization = new GameObject("Editor visualization") { tag = "EditorOnly" };
             var marker = new GameObject("Marker", typeof(MeshRenderer));
             marker.transform.SetParent(visualization.transform);
-            var markerMaterial = new Material(source);
-            AssetDatabase.CreateAsset(markerMaterial, "Assets/Marker.mat");
+            var markerShader = CreateShader("EditorGuide", code.Replace("#pragma only_renderers d3d11", "#pragma require geometry"));
+            var markerMaterial = new Material(markerShader) { name = "Guide" };
+            AssetDatabase.AddObjectToAsset(markerMaterial, pairPath);
             marker.GetComponent<MeshRenderer>().sharedMaterial = markerMaterial;
             var player = new GameObject("Keyword readback").AddComponent<RuntimeVariantPlayer>();
             player.card = card;
@@ -95,6 +98,8 @@ namespace Fieldwork.WebShaderBridge.Verification
             settings.fallbacks.Add(rule);
             settings.SaveRules();
             var audit = Audit.Run(new[] { path }, true, false);
+            if (!audit.buildMaterials.Contains(kept) || audit.buildMaterials.Contains(markerMaterial) || audit.programs.ContainsKey(markerShader))
+                throw new Exception("Expected only the player material and its shader from Pair.asset.\n" + audit.Text);
             if (audit.errors.Count != 0 || audit.recipe.entries.Count != 2 || audit.recipe.entries.Count(e => e.convert) != 1 ||
                 !audit.programs[source].collection[pass].Any(row => row.keywords.SequenceEqual(new[] { "RUNTIME_RED" })))
                 throw new Exception("Expected a converted material and a preloaded source variant.\n" + audit.Text);

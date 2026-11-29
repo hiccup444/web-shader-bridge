@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Fixed a fallback keyword on one pass blocking another pass that doesn't use it.
-- Materials used only by `EditorOnly` scene objects or their children no longer require a Web fallback.
+- Materials used only by `EditorOnly` scene objects or their children no longer require a Web fallback, even when they share an asset file with a player material.
 
 ## 0.3.1
 

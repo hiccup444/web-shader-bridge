@@ -60,16 +60,33 @@ namespace Fieldwork.WebShaderBridge.Tests
             return renderer;
         }
 
-        [Test]
-        public void EditorOnlyHierarchyDoesNotBlockWebBuild()
+        (ShaderReferenceAsset pair, Material player, Material guide) MakePair(string file, Shader playerShader, Shader guideShader)
+        {
+            var pair = ScriptableObject.CreateInstance<ShaderReferenceAsset>();
+            AssetDatabase.CreateAsset(pair, file);
+            var player = new Material(playerShader) { name = "Player" };
+            var guide = new Material(guideShader) { name = "Guide" };
+            AssetDatabase.AddObjectToAsset(player, pair);
+            AssetDatabase.AddObjectToAsset(guide, pair);
+            AssetDatabase.SaveAssets();
+            return (pair, player, guide);
+        }
+
+        Shader ShaderWithRequirement(string requirement)
         {
             string shaderPath = folder + "/Visualization.shader";
             File.WriteAllText(shaderPath, "Shader \"Hidden/BridgeTest/Visualization\" { SubShader { Pass {\n" +
-                "CGPROGRAM\n#pragma vertex V\n#pragma fragment F\n#pragma require geometry\n" +
+                "CGPROGRAM\n#pragma vertex V\n#pragma fragment F\n" + requirement + "\n" +
                 "float4 V(float4 p : POSITION) : SV_POSITION { return p; }\n" +
                 "float4 F() : SV_Target { return 1; }\nENDCG\n} } Fallback Off }");
             AssetDatabase.ImportAsset(shaderPath);
-            var material = MakeMaterial("Visualization", AssetDatabase.LoadAssetAtPath<Shader>(shaderPath));
+            return AssetDatabase.LoadAssetAtPath<Shader>(shaderPath);
+        }
+
+        [Test]
+        public void EditorOnlyHierarchyDoesNotBlockWebBuild()
+        {
+            var material = MakeMaterial("Visualization", ShaderWithRequirement("#pragma require geometry"));
             var root = new GameObject("Gizmos") { tag = "EditorOnly" };
             Draw("Guide", material, root.transform);
             Assert.IsTrue(EditorSceneManager.SaveScene(scene, path));
@@ -79,6 +96,131 @@ namespace Fieldwork.WebShaderBridge.Tests
             Assert.IsTrue(EditorSceneManager.SaveScene(scene));
             audit = Audit.Run(new[] { path }, false, false, writeReport: false);
             Assert.That(audit.errors.Any(e => e.Contains(folder) || e.Contains(material.shader.name)), Is.True, audit.Text);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void OnlyTheReferencedMaterialInASharedFileNeedsAWebShader(bool sameShader)
+        {
+            var shader = ShaderWithRequirement(sameShader ? "#pragma multi_compile_local _ GUIDE\n#pragma require geometry : GUIDE" : "#pragma require geometry");
+            var (_, player, guide) = MakePair(folder + "/Pair.asset", sameShader ? shader : Shader.Find("Unlit/Color"), shader);
+            if (sameShader)
+            {
+                guide.EnableKeyword("GUIDE");
+                EditorUtility.SetDirty(guide);
+                AssetDatabase.SaveAssetIfDirty(guide);
+            }
+            Draw("Player", player);
+            var tools = new GameObject("Tools") { tag = "EditorOnly" };
+            Draw("Guide", guide, tools.transform);
+            Assert.IsTrue(EditorSceneManager.SaveScene(scene, path));
+            var audit = Audit.Run(new[] { path }, false, false, writeReport: false);
+            Assert.That(audit.buildMaterials, Does.Contain(player));
+            Assert.That(audit.buildMaterials, Has.No.Member(guide), audit.Text);
+            Assert.That(audit.errors.Where(e => e.Contains(folder) || e.Contains(shader.name)), Is.Empty, audit.Text);
+
+            Draw("Player guide", guide);
+            Assert.IsTrue(EditorSceneManager.SaveScene(scene));
+            audit = Audit.Run(new[] { path }, false, false, writeReport: false);
+            Assert.That(audit.unresolved, Does.Contain(guide), audit.Text);
+        }
+
+        [Test]
+        public void AGuideUsedByAnEditorAnimationCanStillBeReviewedInALoosePrefab()
+        {
+            var shader = ShaderWithRequirement("#pragma require geometry");
+            var (pair, player, guide) = MakePair(folder + "/Pair.asset", Shader.Find("Unlit/Color"), shader);
+            Draw("Player", player);
+            var clip = new AnimationClip { legacy = true };
+            AnimationUtility.SetObjectReferenceCurve(clip, EditorCurveBinding.PPtrCurve("", typeof(Renderer), "m_Materials.Array.data[0]"),
+                new[] { new ObjectReferenceKeyframe { time = 0, value = guide } });
+            AssetDatabase.CreateAsset(clip, folder + "/Preview.anim");
+            var tools = new GameObject("Tools", typeof(Animation)) { tag = "EditorOnly" };
+            tools.GetComponent<Animation>().clip = clip;
+            Assert.IsTrue(EditorSceneManager.SaveScene(scene, path));
+            var prefabPath = folder + "/Optional.prefab";
+            var template = Draw("Optional", guide);
+            PrefabUtility.SaveAsPrefabAsset(template.gameObject, prefabPath);
+            UnityEngine.Object.DestroyImmediate(template.gameObject);
+            var audit = Audit.Run(new[] { path }, false, true, writeReport: false);
+            Assert.That(audit.buildMaterials, Has.No.Member(guide));
+            Assert.That(audit.errors.Where(e => e.Contains(folder)), Is.Empty, audit.Text);
+            Assert.That(audit.notes.Any(n => n.Contains("Prefab only:") && n.Contains(prefabPath) && n.Contains("(Guide)")), Is.True, audit.Text);
+
+            pair.shader = shader;
+            EditorUtility.SetDirty(pair);
+            AssetDatabase.SaveAssetIfDirty(pair);
+            var roots = BridgeSettings.instance.dynamicRoots;
+            roots.Add(pair);
+            try
+            {
+                audit = Audit.Run(new[] { path }, false, false, writeReport: false);
+                Assert.That(audit.buildMaterials, Has.No.Member(guide));
+                Assert.That(audit.errors.Any(e => e.Contains(AssetDatabase.GetAssetPath(shader))), Is.True, audit.Text);
+            }
+            finally { roots.Remove(pair); }
+        }
+
+        [TestCase("scene")]
+        [TestCase("dynamic")]
+        [TestCase("preloaded")]
+        [TestCase("container")]
+        [TestCase("resources")]
+        public void IndependentReferencesKeepTheSelectedSubAssets(string source)
+        {
+            if (source == "resources") AssetDatabase.CreateFolder(folder, "Resources");
+            string file = folder + (source == "resources" ? "/Resources" : "") + "/Pair.asset";
+            var shader = Shader.Find("Unlit/Color");
+            var (_, player, guide) = MakePair(file, shader, shader);
+            Draw("Player", player);
+            Draw("Guide", guide).tag = "EditorOnly";
+            Assert.IsTrue(EditorSceneManager.SaveScene(scene, path));
+            var roots = BridgeSettings.instance.dynamicRoots;
+            var preloaded = PlayerSettings.GetPreloadedAssets();
+            Scene other = default;
+            string[] scenes = { path };
+            var holder = ScriptableObject.CreateInstance<ShaderReferenceAsset>();
+            AssetDatabase.CreateAsset(holder, folder + "/Holder.asset");
+            try
+            {
+                foreach (var chosen in new[] { player, guide })
+                {
+                    switch (source)
+                    {
+                        case "scene":
+                            if (!other.IsValid()) other = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+                            SceneManager.SetActiveScene(other);
+                            Draw(chosen.name, chosen);
+                            string second = folder + "/Other.unity";
+                            Assert.IsTrue(EditorSceneManager.SaveScene(other, second));
+                            scenes = new[] { second, path };
+                            break;
+                        case "dynamic": roots.Remove(player); roots.Add(chosen); break;
+                        case "preloaded": PlayerSettings.SetPreloadedAssets(preloaded.Append(chosen).ToArray()); break;
+                        case "container":
+                            holder.material = chosen;
+                            EditorUtility.SetDirty(holder);
+                            AssetDatabase.SaveAssetIfDirty(holder);
+                            if (!roots.Contains(holder)) roots.Add(holder);
+                            break;
+                    }
+                    var inventory = Inventory.Collect(scenes, false);
+                    Assert.That(inventory.IncludesMaterial(file, player), Is.True);
+                    Assert.That(inventory.IncludesMaterial(file, guide), Is.EqualTo(chosen == guide || source == "resources"));
+                }
+            }
+            finally
+            {
+                roots.Remove(player);
+                roots.Remove(guide);
+                roots.Remove(holder);
+                if (source == "preloaded") PlayerSettings.SetPreloadedAssets(preloaded);
+                if (other.IsValid())
+                {
+                    SceneManager.SetActiveScene(scene);
+                    EditorSceneManager.CloseScene(other, true);
+                }
+            }
         }
 
         [Test]
