@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fixed a fallback keyword on one pass blocking another pass that doesn't use it.
+- Materials used only by `EditorOnly` scene objects or their children no longer require a Web fallback.
+
 ## 0.3.1
 
 - Fixed a Web build passing when a Shader Variant Collection enabled a keyword that the original shader couldn't run. The audit checks each recorded pass and keyword combination, including shaders used only by a collection. A failed check shows the collection, shader, pass and keywords.

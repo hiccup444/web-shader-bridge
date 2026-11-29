@@ -16,13 +16,16 @@ namespace Fieldwork.WebShaderBridge.Verification
             var pipeline = GraphicsSettings.currentRenderPipeline;
             Debug.Log("VARIANT_PIPELINE " + (pipeline ? pipeline.GetType().Name : "Built-in"));
             bool converted = Check(card, "RUNTIME_RED") && card.shader.name.StartsWith("Hidden/Fieldwork/Web/");
-            bool fallback = Check(mapped, "MAPPED_RED") && mapped.shader.name == "Fixture/Fallback";
+            var clone = new Material(mapped);
+            bool fallback = Check(clone, "MAPPED_RED") && clone.shader.name == "Fixture/Fallback" && !mapped.IsKeywordEnabled("MAPPED_RED");
+            Destroy(clone);
             bool original = Check(kept, "RUNTIME_RED") && kept.shader.name == "Fixture/Kept";
             var shader = Shader.Find("Fixture/Warmup");
             var runtime = shader ? new Material(shader) : null;
             bool warmup = runtime && Check(runtime, "RUNTIME_RED");
             if (runtime) Destroy(runtime);
-            Debug.Log("RUNTIME_VARIANT " + (converted && fallback && original && warmup ? "PASS " : "FAIL ") + SystemInfo.graphicsDeviceType);
+            bool stripped = !GameObject.Find("Editor visualization");
+            Debug.Log("RUNTIME_VARIANT " + (converted && fallback && original && warmup && stripped ? "PASS " : "FAIL ") + SystemInfo.graphicsDeviceType);
         }
 
         static bool Check(Material material, string keyword)

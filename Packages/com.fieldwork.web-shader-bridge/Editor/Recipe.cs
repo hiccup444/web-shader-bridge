@@ -44,6 +44,7 @@ namespace Fieldwork.WebShaderBridge.Editor
     {
         public PassType pass;
         public string[] keywords;
+        [NonSerialized] internal HashSet<string> materialKeys;
         [NonSerialized] internal string collectionPath;
         [NonSerialized] internal bool replacedOnWeb;
 

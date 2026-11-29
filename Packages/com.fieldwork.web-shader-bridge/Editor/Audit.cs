@@ -321,7 +321,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             notes.Add(path + ": could not enumerate every collection entry. Keeping its original shaders. Verify the requested variants in your Web player.");
         }
 
-        string CheckRegistered(Shader shader, RuntimeVariant[] variants, HashSet<(string name, string kind)> samplers, HashSet<string> fallbacks,
+        string CheckRegistered(Shader shader, IEnumerable<RuntimeVariant> variants, HashSet<(string name, string kind)> samplers, HashSet<string> fallbacks,
             bool standalone = false, bool replaced = false)
         {
             if (variants == null) return null;
@@ -330,7 +330,8 @@ namespace Fieldwork.WebShaderBridge.Editor
             foreach (var row in variants)
             {
                 resources.Clear();
-                string failure = compiler.Check(shader, row.keywords, observed: resources, selectedFallbacks: fallbacks, featureDraw: true, collectionPass: row.pass);
+                string failure = compiler.CheckQueue(shader, row.keywords, out _, observed: resources, selectedFallbacks: fallbacks,
+                    featureDraw: true, collectionPass: row.pass, materialKeys: row.materialKeys);
                 string label = "Variant in " + row.collectionPath + ": " + shader.name + " / " + row.pass +
                     " [" + (row.keywords.Length == 0 ? "default" : string.Join(" ", row.keywords)) + "]";
                 if (failure != null)
@@ -507,9 +508,11 @@ namespace Fieldwork.WebShaderBridge.Editor
             {
                 var targetKeys = DeclaredKeywords(replacement);
                 RuntimeVariant[] runtimeVariants = null;
+                List<RuntimeVariant> runtimeDraws = null;
                 if (used && recordPlan && source && programs.TryGetValue(source, out var uses))
                 {
-                    try { runtimeVariants = ReplacementVariants(source, target, uses, targetKeys, rule?.keywords, convert); }
+                    if (uses.collection.Count > 0) runtimeDraws = new List<RuntimeVariant>();
+                    try { runtimeVariants = ReplacementVariants(compiler, source, target, uses, targetKeys, rule?.keywords, convert, runtimeDraws); }
                     catch (ArgumentException ex)
                     {
                         Problem(true, label + "\n" + ex.Message +
@@ -518,7 +521,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     }
                 }
                 var failure = Check(target, targetKeys);
-                if (failure == null) failure = CheckRegistered(target, runtimeVariants, samplers, authoredFallbacks);
+                if (failure == null) failure = CheckRegistered(target, runtimeDraws, samplers, authoredFallbacks);
                 if (failure != null)
                 {
                     bool canTryWeb = convert && !webOnly && compiler.vertexLimit.Contains(target);
@@ -534,7 +537,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     return;
                 }
                 InspectGraph(target, material, samplers, used, label, targetKeys, normal, passes, overrideQueue: replacement.rawRenderQueue,
-                    fallbackNames: authoredFallbacks, runtimeVariants: runtimeVariants);
+                    fallbackNames: authoredFallbacks, runtimeVariants: runtimeDraws);
                 ObserveSamplers(target, replacement, samplers, convert ? source : null);
                 string change = convert ? diff : string.Join("\n", maps.Select(m => m.from + " -> " + m.to));
                 if (rule?.keywords != null)
@@ -611,7 +614,7 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         void InspectGraph(Shader graph, Material material, IEnumerable<(string name, string kind)> samplers, bool used, string label,
             string[] keywords, bool normal, HashSet<int> passes, bool feature = false, int overrideQueue = -1,
-            HashSet<string> fallbackNames = null, RuntimeVariant[] runtimeVariants = null)
+            HashSet<string> fallbackNames = null, IEnumerable<RuntimeVariant> runtimeVariants = null)
         {
             if (graphResources == null || !graph) return;
             HashSet<GraphCamera> cameras = null;
@@ -638,9 +641,9 @@ namespace Fieldwork.WebShaderBridge.Editor
                     context.rendererPasses.TryGetValue((pipeline, renderer, consumer), out var configured);
                     relevant = configured;
                 }
-                var sets = MaterialVariants(graph, keywords, material && material.enableInstancing).Select(k => (keys: k, pass: (PassType?)null));
-                if (runtimeVariants != null) sets = sets.Concat(runtimeVariants.Select(v => (v.keywords, (PassType?)v.pass)));
-                foreach (var (keys, pass) in sets)
+                var sets = MaterialVariants(graph, keywords, material && material.enableInstancing).Select(k => (k, (PassType?)null, (HashSet<string>)null));
+                if (runtimeVariants != null) sets = sets.Concat(runtimeVariants.Select(v => (v.keywords, (PassType?)v.pass, v.materialKeys)));
+                foreach (var (keys, pass, materialKeys) in sets)
                 {
                     if (projectors != null && projectors.Contains(cam) && texture != GraphResources.Depth)
                     {
@@ -648,14 +651,16 @@ namespace Fieldwork.WebShaderBridge.Editor
                         if (blend != null)
                         {
                             resources.Clear();
-                            scoped.Check(graph, pass.HasValue ? keys : keys.Append(blend).Distinct().ToArray(), observed: resources, projector: true, collectionPass: pass);
+                            scoped.CheckQueue(graph, pass.HasValue ? keys : keys.Append(blend).Distinct().ToArray(), out _,
+                                observed: resources, projector: true, collectionPass: pass, materialKeys: materialKeys);
                             if (resources.Contains((texture, "camera"))) result.Add(new GraphDraw(-1, GraphDraw.AfterSkybox, true));
                         }
                     }
                     if ((feature || normal) && ordinary.Contains(cam))
                     {
                         resources.Clear();
-                        scoped.CheckQueue(graph, keys, out int shaderQueue, cameraRenderer: cam.renderer, observed: resources, featureDraw: feature, collectionPass: pass);
+                        scoped.CheckQueue(graph, keys, out int shaderQueue, cameraRenderer: cam.renderer, observed: resources,
+                            featureDraw: feature, collectionPass: pass, materialKeys: materialKeys);
                         if (resources.Contains((texture, "camera")))
                         {
                             int queue = overrideQueue >= 0 ? overrideQueue : shaderQueue;
@@ -666,7 +671,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     foreach (var selection in relevant)
                     {
                         resources.Clear();
-                        scoped.Check(graph, keys, selection.pass, cam.renderer, resources, collectionPass: pass);
+                        scoped.CheckQueue(graph, keys, out _, selection.pass, cam.renderer, resources, collectionPass: pass, materialKeys: materialKeys);
                         if (resources.Contains((texture, "camera"))) result.Add(new GraphDraw(-1, selection.renderEvent));
                     }
                 }
@@ -734,44 +739,55 @@ namespace Fieldwork.WebShaderBridge.Editor
                 yield return keys.Append("INSTANCING_ON").ToArray();
         }
 
-        internal static RuntimeVariant[] ReplacementVariants(Shader source, Shader target, ProgramUses uses,
-            string[] targetKeys, List<KeywordMap> maps, bool convert)
+        internal static RuntimeVariant[] ReplacementVariants(WebCompiler compiler, Shader source, Shader target, ProgramUses uses,
+            string[] targetKeys, List<KeywordMap> maps, bool convert, List<RuntimeVariant> draws = null)
         {
             if (uses.unreadableCollection != null)
                 throw new ArgumentException("Unity could not read all runtime variants for " + source.name + " in " + uses.unreadableCollection + ".");
             if (uses.collection.Count == 0) return null;
             var variants = new List<RuntimeVariant>();
+            var defaults = convert ? Array.Empty<string>() : targetKeys.Where(k => !source.keywordSpace.FindKeyword(k).isValid).ToArray();
             foreach (var pair in uses.collection.OrderBy(p => (int)p.Key))
             {
                 var unique = new SortedDictionary<string, RuntimeVariant>(StringComparer.Ordinal);
                 foreach (var request in pair.Value)
                 {
                     var original = request.keywords;
-                    var keys = new HashSet<string>(original, StringComparer.Ordinal);
-                    if (!convert)
+                    var required = new HashSet<string>(original, StringComparer.Ordinal);
+                    var material = new HashSet<string>(defaults, StringComparer.Ordinal);
+                    if (!convert && maps != null)
                     {
-                        keys.UnionWith(targetKeys.Where(k => !source.keywordSpace.FindKeyword(k).isValid));
-                        if (maps != null)
+                        foreach (var map in maps.Where(m => m.operation == KeywordMap.Operation.Copy && m.from != m.to))
+                            if (required.Remove(map.from) && target.keywordSpace.FindKeyword(map.from).isValid) material.Add(map.from);
+                        foreach (var map in maps)
                         {
-                            keys.ExceptWith(maps.Where(m => m.operation == KeywordMap.Operation.Copy && !target.keywordSpace.FindKeyword(m.from).isValid).Select(m => m.from));
-                            foreach (var map in maps)
+                            if (map.operation == KeywordMap.Operation.Enable) material.Add(map.to);
+                            else if (map.operation == KeywordMap.Operation.Copy && original.Contains(map.from)) required.Add(map.to);
+                            else
                             {
-                                bool enabled = map.operation == KeywordMap.Operation.Copy ? original.Contains(map.from) :
-                                    map.operation == KeywordMap.Operation.Enable;
-                                if (enabled) keys.Add(map.to);
-                                else keys.Remove(map.to);
+                                required.Remove(map.to);
+                                material.Remove(map.to);
                             }
                         }
                     }
-                    var variant = new RuntimeVariant { pass = pair.Key, keywords = keys.OrderBy(k => k, StringComparer.Ordinal).ToArray(), collectionPath = request.collectionPath };
-                    try { variant.For(target); }
+                    try
+                    {
+                        var draw = new RuntimeVariant { pass = pair.Key, keywords = required.OrderBy(k => k, StringComparer.Ordinal).ToArray(),
+                            materialKeys = material.Count == 0 ? null : material, collectionPath = request.collectionPath };
+                        draws?.Add(draw);
+                        foreach (var keys in compiler.FallbackKeywordSets(target, draw))
+                        {
+                            var variant = new RuntimeVariant { pass = pair.Key, keywords = keys, collectionPath = request.collectionPath };
+                            variant.For(target);
+                            unique[string.Join(" ", keys)] = variant;
+                        }
+                    }
                     catch (ArgumentException ex)
                     {
                         throw new ArgumentException((request.collectionPath == null ? "" : request.collectionPath + ": ") +
                             "Cannot retain " + source.name + " / " + pair.Key + " [" + string.Join(" ", original) +
                             "] on " + target.name + ": " + ex.Message, ex);
                     }
-                    unique[string.Join(" ", variant.keywords)] = variant;
                 }
                 variants.AddRange(unique.Values);
             }

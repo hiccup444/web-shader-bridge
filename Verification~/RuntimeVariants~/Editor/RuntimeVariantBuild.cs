@@ -46,7 +46,9 @@ namespace Fieldwork.WebShaderBridge.Verification
             AssetDatabase.CreateAsset(kept, "Assets/Kept.mat");
             var fallbackSource = CreateShader("Desktop", compatible.Replace("#include \"UnityCG.cginc\"",
                 "#include \"UnityCG.cginc\"\n#if defined(SHADER_API_GLES3) && defined(RUNTIME_RED)\n#error Runtime red needs a Web fallback\n#endif"));
-            var fallback = CreateShader("Fallback", compatible.Replace("RUNTIME_RED", "MAPPED_RED"));
+            var fallback = CreateShader("Fallback", compatible.Replace("RUNTIME_RED", "MAPPED_RED")
+                .Replace("#pragma shader_feature_local _ MAPPED_RED", "#pragma shader_feature_local _ MAPPED_RED\n#pragma shader_feature_local _ RIM")
+                .Replace("#if defined(MAPPED_RED)", "#if !defined(RIM)\nreturn half4(0, 0, 1, 1);\n#elif defined(MAPPED_RED)"));
             var mapped = new Material(fallbackSource);
             AssetDatabase.CreateAsset(mapped, "Assets/Mapped.mat");
             if (card.IsKeywordEnabled("RUNTIME_RED") || mapped.IsKeywordEnabled("RUNTIME_RED"))
@@ -57,6 +59,7 @@ namespace Fieldwork.WebShaderBridge.Verification
                 if (!variants.Add(new ShaderVariantCollection.ShaderVariant(shader, pass, "RUNTIME_RED")))
                     throw new Exception("Missing source variant on " + shader.name);
             variants.Add(new ShaderVariantCollection.ShaderVariant(collectionOnly, pass));
+            variants.Add(new ShaderVariantCollection.ShaderVariant(fallbackSource, PassType.ShadowCaster));
             AssetDatabase.CreateAsset(variants, "Assets/Runtime.shadervariants");
             using (var graphics = new SerializedObject(GraphicsSettings.GetGraphicsSettings()))
             {
@@ -71,6 +74,12 @@ namespace Fieldwork.WebShaderBridge.Verification
             EditorUserBuildSettings.SetPlatformSettings("WebGL", "CodeOptimization", "BuildTimes");
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             new GameObject("Camera", typeof(Camera));
+            var visualization = new GameObject("Editor visualization") { tag = "EditorOnly" };
+            var marker = new GameObject("Marker", typeof(MeshRenderer));
+            marker.transform.SetParent(visualization.transform);
+            var markerMaterial = new Material(source);
+            AssetDatabase.CreateAsset(markerMaterial, "Assets/Marker.mat");
+            marker.GetComponent<MeshRenderer>().sharedMaterial = markerMaterial;
             var player = new GameObject("Keyword readback").AddComponent<RuntimeVariantPlayer>();
             player.card = card;
             player.mapped = mapped;
@@ -82,12 +91,17 @@ namespace Fieldwork.WebShaderBridge.Verification
             var settings = BridgeSettings.instance;
             var rule = new FallbackRule { shader = fallbackSource, fallback = fallback };
             rule.keywords.Add(new KeywordMap { operation = KeywordMap.Operation.Copy, from = "RUNTIME_RED", to = "MAPPED_RED" });
+            rule.keywords.Add(new KeywordMap { operation = KeywordMap.Operation.Enable, to = "RIM" });
             settings.fallbacks.Add(rule);
             settings.SaveRules();
             var audit = Audit.Run(new[] { path }, true, false);
             if (audit.errors.Count != 0 || audit.recipe.entries.Count != 2 || audit.recipe.entries.Count(e => e.convert) != 1 ||
                 !audit.programs[source].collection[pass].Any(row => row.keywords.SequenceEqual(new[] { "RUNTIME_RED" })))
                 throw new Exception("Expected a converted material and a preloaded source variant.\n" + audit.Text);
+            var retained = audit.recipe.entries.Single(e => !e.convert).runtimeVariants;
+            if (retained.Length != 2 || !retained.Any(v => v.pass == pass && v.keywords.SequenceEqual(new[] { "MAPPED_RED", "RIM" })) ||
+                !retained.Any(v => v.pass == PassType.ShadowCaster && v.keywords.Length == 0))
+                throw new Exception("Expected RIM on the fallback forward pass and a keywordless shadow pass.");
             WebBuild.Apply(audit);
             var build = BuildPipeline.BuildPlayer(new[] { path }, "Players/Web", BuildTarget.WebGL, BuildOptions.None);
             if (build.summary.result != BuildResult.Succeeded || build.summary.totalErrors != 0)

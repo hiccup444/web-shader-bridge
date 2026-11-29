@@ -36,8 +36,8 @@ deps = {manifest["name"]: "file:" + tar.name}
 if args.pipeline == "urp":
     deps["com.unity.render-pipelines.universal"] = "17.0.4"
     shader = fixture / "RuntimeVariant.shader"
-    code = shader.read_text().replace("        Pass", '        Tags { "RenderPipeline"="UniversalPipeline" }\n        Pass')
-    shader.write_text(code.replace("            CGPROGRAM", '            Tags { "LightMode"="UniversalForward" }\n            CGPROGRAM'))
+    code = shader.read_text().replace("        Pass", '        Tags { "RenderPipeline"="UniversalPipeline" }\n        Pass', 1)
+    shader.write_text(code.replace("            CGPROGRAM", '            Tags { "LightMode"="UniversalForward" }\n            CGPROGRAM', 1))
 (packages / "manifest.json").write_text(json.dumps({"dependencies": deps}))
 settings = project / "ProjectSettings"
 settings.mkdir()

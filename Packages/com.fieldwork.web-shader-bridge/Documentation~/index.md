@@ -65,16 +65,20 @@ Preview can suggest an edit to a shader's renderer list, target or URP tag. If i
 
 | Source | What gets checked |
 | --- | --- |
-| Scenes and prefabs | Build Profile scenes and their dependencies, including shared materials and variants. The build hook uses the scenes passed to `BuildPipeline.BuildPlayer`. The interactive scan also checks project prefabs. |
+| Scenes and prefabs | The build hook checks the scenes passed to `BuildPipeline.BuildPlayer`. Materials used only by `EditorOnly` scene objects or their children are skipped. Shared materials still count when a player object or another build root uses them. The interactive scan also checks project prefabs. |
 | Project settings | Preloaded assets, always-included shaders, shader variant collections, and materials or shaders referenced by Web pipelines and renderer features. |
 | Resources and Dynamic Roots | The scan includes player Resources. If your code loads other assets, add them under **Dynamic Roots** and include them in the build through your usual loading system. |
 | Renderer features | Meshes and sprites need a color pass for the active renderer. Decals and renderer features can draw a specific pass. If only a renderer feature uses a material in Resources, the audit checks the pass that feature draws. |
-| Runtime shaders | Direct shader references keep their original variants. Register a representative material for string-based loads or script-created materials. Add runtime pass and keyword combinations to a preloaded Shader Variant Collection. Preparation checks them even if the keyword starts off or the collection is the shader's only reference. Map renamed fallback keywords in the rule and use the replacement names at runtime. |
+| Runtime shaders | A representative material in **Dynamic Roots** lets the audit check what your script uses. Direct shader references keep their original variants. Add runtime pass and keyword combinations to a preloaded Shader Variant Collection. The audit checks them even if a keyword starts off or the collection is the shader's only reference. Map renamed fallback keywords in the rule and use the replacement names at runtime. |
 | Addressables and AssetBundles | Separately built groups, catalogs and bundles need their own Web materials. Test loading the built content by address. |
 
 If a collection is the shader's only reference, check **Compiler details** for camera texture reads. Confirm that your camera or renderer feature supplies the texture before the draw.
 
-The bridge updates shared materials before the first scene's `Awake` and keeps them loaded. Property remaps run once. If a script or animation changes `_MainTex` later, the replacement must support that name or the caller must use the mapped name, such as `_BaseMap`. Unity does not guarantee the order of `BeforeSceneLoad` callbacks.
+In a Web player, the bridge updates the shared material instances in the saved plan once, before the first scene's `Awake`. Registering a material leaves `Shader.Find` unchanged. A later `Shader.Find("Desktop/Shader")` returns the original shader if Unity included it, or `null` if it was stripped.
+
+To create a runtime copy, assign the material you prepared for Web to a serialized `Material preparedMaterial` field. Call `new Material(preparedMaterial)` in `Awake` or later. The copy inherits its Web shader, properties and keywords. If your code chooses the shader, assign a compatible shader to a serialized `Shader webShader` field and call `new Material(webShader)` on Web, then set its properties.
+
+The bridge keeps the prepared materials loaded. If a script or animation changes `_MainTex` later, the replacement must support that name or the caller must use the mapped name, such as `_BaseMap`. Unity does not guarantee the order of `BeforeSceneLoad` callbacks.
 
 ## Windows reports a missing SRP Core source file
 

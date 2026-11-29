@@ -239,11 +239,96 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         internal readonly List<string> lighting = new List<string>();
 
-        internal void CollectSceneCameras(string path, bool lightingOnly = false)
+        readonly Dictionary<string, string[]> sceneDependencies = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        readonly HashSet<string> inspectedScenes = new HashSet<string>(StringComparer.Ordinal);
+
+        IEnumerable<string> DirectDependencies(string path) => sceneDependencies.TryGetValue(path, out var direct)
+            ? direct : AssetDatabase.GetDependencies(path, false);
+
+        static bool IsScene(string path) => path.EndsWith(".unity", StringComparison.OrdinalIgnoreCase);
+
+        IEnumerable<string> BuildDependencies(string root, bool lightingOnly, bool interactive)
+        {
+            var reached = new HashSet<string>(StringComparer.Ordinal) { root };
+            var pending = new[] { root };
+            while (pending.Length != 0)
+            {
+                var next = new HashSet<string>(StringComparer.Ordinal);
+                foreach (string path in pending.Where(IsScene))
+                {
+                    if (inspectedScenes.Add(path)) CollectSceneCameras(path, lightingOnly, true, interactive);
+                    next.UnionWith(DirectDependencies(path));
+                }
+                var assets = pending.Where(p => !IsScene(p)).ToArray();
+                if (assets.Length != 0)
+                {
+                    var dependencies = AssetDatabase.GetDependencies(assets, true);
+                    if (dependencies.Any(IsScene)) next.UnionWith(AssetDatabase.GetDependencies(assets, false));
+                    else reached.UnionWith(dependencies);
+                }
+                next.ExceptWith(reached);
+                reached.UnionWith(next);
+                pending = next.ToArray();
+            }
+            return reached;
+        }
+
+        void FilterSceneDependencies(Scene scene, Transform[] hierarchy, HashSet<Transform> excluded, bool interactive)
+        {
+            var direct = new HashSet<string>(AssetDatabase.GetDependencies(scene.path, false), StringComparer.Ordinal);
+            var live = new HashSet<string>(StringComparer.Ordinal);
+            var removed = new HashSet<string>(StringComparer.Ordinal);
+            void Collect(Object owner, HashSet<string> paths, HashSet<Object> visited)
+            {
+                if (!owner || !visited.Add(owner)) return;
+                foreach (var reference in References(owner))
+                {
+                    string path = AssetDatabase.GetAssetPath(reference);
+                    if (!string.IsNullOrEmpty(path) && path != scene.path) paths.Add(path);
+                    else if (reference is Material || reference is ScriptableObject) Collect(reference, paths, visited);
+                }
+            }
+
+            var visitedLive = new HashSet<Object>();
+            var visitedRemoved = new HashSet<Object>();
+            for (int i = 0; i < hierarchy.Length; i++)
+            {
+                if (interactive && (i % 64) == 0 && EditorUtility.DisplayCancelableProgressBar("Finding build dependencies",
+                    scene.path, (float)i / hierarchy.Length)) throw new OperationCanceledException();
+                var node = hierarchy[i];
+                // Scene instances serialize a link to the prefab, including materials overridden in this scene.
+                if (PrefabUtility.IsAnyPrefabInstanceRoot(node.gameObject))
+                    direct.Remove(PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(node.gameObject));
+                bool stripped = excluded.Contains(node);
+                foreach (var component in node.GetComponents<Component>())
+                    if (component && !(component is Transform))
+                        Collect(component, stripped ? removed : live, stripped ? visitedRemoved : visitedLive);
+            }
+            // Unity stores baked navigation and occlusion data outside the GameObject hierarchy.
+            direct.RemoveWhere(path =>
+            {
+                if (!removed.Contains(path)) return false;
+                var type = AssetDatabase.GetMainAssetTypeAtPath(path);
+                return type != null && type != typeof(Object) && type.Name != "NavMeshData" && type.Name != "OcclusionCullingData";
+            });
+            // A skybox can also be assigned to an editor visualization.
+            if (Unsupported.SetOverrideLightingSettings(scene))
+            {
+                try { Collect(Unsupported.GetRenderSettings(), live, visitedLive); }
+                finally { Unsupported.RestoreOverrideLightingSettings(); }
+            }
+            foreach (var asset in new Object[] { Lightmapping.GetLightingSettingsForScene(scene), Lightmapping.GetLightingDataAssetForScene(scene) })
+                if (asset) live.Add(AssetDatabase.GetAssetPath(asset));
+            live.Remove("");
+            direct.UnionWith(live);
+            sceneDependencies[scene.path] = direct.ToArray();
+        }
+
+        internal void CollectSceneCameras(string path, bool lightingOnly = false, bool filterDependencies = false, bool interactive = false)
         {
             if (!AssetDatabase.LoadAssetAtPath<SceneAsset>(path)) return;
             var scene = SceneManager.GetSceneByPath(path);
-            bool preview = !scene.IsValid() || !scene.isLoaded;
+            bool preview = !scene.IsValid() || !scene.isLoaded || filterDependencies && scene.isDirty;
             if (preview) scene = EditorSceneManager.OpenPreviewScene(path);
             try
             {
@@ -257,16 +342,21 @@ namespace Fieldwork.WebShaderBridge.Editor
                          IsProjectAsset(AssetDatabase.GetAssetPath(Lightmapping.GetLightingDataAssetForScene(scene)) ?? "")))
                         lighting.Add(path + ": Directional lightmaps are selected. Check the bake in a Web player. For a non-directional bake, change Directional Mode and regenerate lighting.");
                 }
-                if (lightingOnly) return;
                 var roots = scene.GetRootGameObjects();
+                var hierarchy = roots.SelectMany(r => r.GetComponentsInChildren<Transform>(true)).ToArray();
+                var excluded = new HashSet<Transform>();
+                foreach (var node in hierarchy)
+                    if (node.CompareTag("EditorOnly") || node.parent && excluded.Contains(node.parent)) excluded.Add(node);
+                if (filterDependencies && excluded.Count != 0) FilterSceneDependencies(scene, hierarchy, excluded, interactive);
+                if (lightingOnly) return;
                 var cameras = new List<(int mask, int renderer, GraphCamera input)>();
-                foreach (var cam in roots.SelectMany(r => r.GetComponentsInChildren<Camera>(false)).Where(c => c.enabled))
+                foreach (var cam in roots.SelectMany(r => r.GetComponentsInChildren<Camera>(false)).Where(c => c.enabled && !excluded.Contains(c.transform)))
                 {
                     var additional = cam.GetComponent("UniversalAdditionalCameraData");
                     int index = -1;
-                    var hierarchy = new Stack<int>();
-                    for (var t = cam.transform; t; t = t.parent) hierarchy.Push(t.GetSiblingIndex());
-                    var input = new GraphCamera { name = path + " / " + cam.name, id = AssetDatabase.AssetPathToGUID(path) + "/" + string.Join("/", hierarchy), color = 2, depth = 2 };
+                    var siblings = new Stack<int>();
+                    for (var t = cam.transform; t; t = t.parent) siblings.Push(t.GetSiblingIndex());
+                    var input = new GraphCamera { name = path + " / " + cam.name, id = AssetDatabase.AssetPathToGUID(path) + "/" + string.Join("/", siblings), color = 2, depth = 2 };
                     if (additional)
                     {
                         using var data = new SerializedObject(additional);
@@ -279,13 +369,13 @@ namespace Fieldwork.WebShaderBridge.Editor
                     cameras.Add((cam.cullingMask, index, input));
                     sceneCameras.Add(input);
                 }
-                foreach (var component in roots.SelectMany(r => r.GetComponentsInChildren<MonoBehaviour>(true)))
+                foreach (var component in roots.SelectMany(r => r.GetComponentsInChildren<MonoBehaviour>(true)).Where(c => c && !excluded.Contains(c.transform)))
                 {
                     CollectPrefabReferences(component);
                     if (component) CollectProjector(component, cameras.Count == 0 ? null :
                         cameras.Where(c => (c.mask & (1 << component.gameObject.layer)) != 0).Select(c => c.input));
                 }
-                foreach (var renderer in roots.SelectMany(r => r.GetComponentsInChildren<Renderer>(true)))
+                foreach (var renderer in roots.SelectMany(r => r.GetComponentsInChildren<Renderer>(true)).Where(r => !excluded.Contains(r.transform)))
                 {
                     skinned |= renderer is SkinnedMeshRenderer;
                     int layer = 1 << renderer.gameObject.layer;
@@ -420,6 +510,9 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (parents.Count == 0) return;
             var ambiguous = new HashSet<string>(links.Keys.Concat(parents.Keys), StringComparer.Ordinal);
             var others = used.Where(p => IsProjectAsset(p) && p != Recipe.PathName && !ambiguous.Contains(p)).ToArray();
+            foreach (string scene in others.Where(sceneDependencies.ContainsKey))
+                foreach (string dependency in sceneDependencies[scene]) parents.Remove(dependency);
+            others = others.Where(p => !sceneDependencies.ContainsKey(p)).ToArray();
             if (others.Length != 0)
                 foreach (string dependency in AssetDatabase.GetDependencies(others, false)) parents.Remove(dependency);
             foreach (string owner in ambiguous)
@@ -495,6 +588,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 else if (includeLoosePrefabs && path.StartsWith("Assets/") && path.EndsWith(".prefab") && !roots.ContainsKey(path))
                     roots[path] = false;
             }
+            bool scanDraws = multipleRenderers || result.featurePasses.Count > 0 || result.urp;
             int index = 0;
             var buildScenes = new HashSet<string>(scenes, StringComparer.Ordinal);
             foreach (var root in roots)
@@ -509,19 +603,14 @@ namespace Fieldwork.WebShaderBridge.Editor
                     if (asset is GameObject) result.referencedPrefabs.Add(root.Key);
                     if (asset is ScriptableObject) result.CollectPrefabReferences(asset);
                 }
-                foreach (string path in AssetDatabase.GetDependencies(root.Key, true))
+                var dependencies = root.Value ? result.BuildDependencies(root.Key, !scanDraws, interactive) : AssetDatabase.GetDependencies(root.Key, true);
+                foreach (string path in dependencies)
                 {
                     result.Record(path, root.Key, root.Value);
                     if (root.Value) result.wholeAssets.Add(path);
                     if (settingsOwners.TryGetValue(root.Key, out var owners))
                         foreach (string owner in owners) result.Record(path, owner + " (" + root.Key + ")", true);
                 }
-            }
-            bool scanDraws = multipleRenderers || result.featurePasses.Count > 0 || result.urp;
-            foreach (string scene in result.used.Where(p => p.EndsWith(".unity", StringComparison.OrdinalIgnoreCase)))
-            {
-                if (interactive && EditorUtility.DisplayCancelableProgressBar("Web Shader Bridge", "Checking " + scene, 0f)) throw new OperationCanceledException();
-                result.CollectSceneCameras(scene, !scanDraws);
             }
             if (scanDraws)
             {
@@ -551,7 +640,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 bool owner = path.EndsWith(".unity", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase) ||
                     type != null && typeof(ScriptableObject).IsAssignableFrom(type) && result.wholeAssets.Contains(path);
                 if (!owner || !IsProjectAsset(path)) continue;
-                var deps = AssetDatabase.GetDependencies(path, false).Where(dep => result.used.Contains(dep) &&
+                var deps = result.DirectDependencies(path).Where(dep => result.used.Contains(dep) &&
                     AssetDatabase.GetMainAssetTypeAtPath(dep) == typeof(Shader)).ToArray();
                 if (deps.Length == 0) continue;
                 if (typeof(ScriptableObject).IsAssignableFrom(type))

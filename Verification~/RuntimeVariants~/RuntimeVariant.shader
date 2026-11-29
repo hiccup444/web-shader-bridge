@@ -21,6 +21,17 @@ Shader "Fixture/Runtime variant"
             }
             ENDCG
         }
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags { "LightMode"="ShadowCaster" }
+            CGPROGRAM
+            #pragma vertex vert_img
+            #pragma fragment Shadow
+            #include "UnityCG.cginc"
+            half4 Shadow(v2f_img i) : SV_Target { return 0; }
+            ENDCG
+        }
     }
     Fallback Off
 }

@@ -227,6 +227,73 @@ namespace Fieldwork.WebShaderBridge.Tests
 
         [TestCase(false)]
         [TestCase(true)]
+        public void RegisteredFallbackRimOnlyAffectsItsForwardPass(bool requireRim)
+        {
+            const string forward = "Tags { \"LightMode\"=\"ForwardBase\" }";
+            const string shadow = "Tags { \"LightMode\"=\"ShadowCaster\" }";
+            var source = Import("RimSource", Pass(tags: forward) + Pass(tags: shadow));
+            var target = Import("RimTarget", Pass("#pragma multi_compile _ RIM", tags: forward) +
+                Pass(requireRim ? "#pragma multi_compile _ RIM" : "", tags: shadow));
+            var uses = new ProgramUses();
+            foreach (var pass in new[] { PassType.ForwardBase, PassType.ShadowCaster })
+                uses.Register(new RuntimeVariant { pass = pass, keywords = Array.Empty<string>() });
+            var maps = new List<KeywordMap> { new KeywordMap { operation = KeywordMap.Operation.Enable, to = "RIM" } };
+            using var compiler = new WebCompiler(false);
+            var rows = Audit.ReplacementVariants(compiler, source, target, uses, new[] { "RIM" }, maps, false);
+            Assert.AreEqual(2, rows.Length);
+            CollectionAssert.AreEqual(new[] { "RIM" }, rows.Single(v => v.pass == PassType.ForwardBase).keywords);
+            CollectionAssert.AreEqual(requireRim ? new[] { "RIM" } : Array.Empty<string>(), rows.Single(v => v.pass == PassType.ShadowCaster).keywords);
+        }
+
+        [Test]
+        public void RegisteredFallbackProjectsMaterialKeywordsForSiblingPasses()
+        {
+            const string tag = "Tags { \"LightMode\"=\"UniversalForward\" }";
+            var source = Import("SiblingSource", Pass(tags: tag));
+            var target = Import("SiblingTarget", Pass("#pragma multi_compile _ RIM", tags: tag) + Pass("#pragma multi_compile _ DETAIL", tags: tag));
+            var uses = new ProgramUses();
+            uses.Register(new RuntimeVariant { pass = PassType.ScriptableRenderPipeline, keywords = Array.Empty<string>() });
+            using var compiler = new WebCompiler(false);
+            var rows = Audit.ReplacementVariants(compiler, source, target, uses, new[] { "RIM", "DETAIL" }, null, false);
+            CollectionAssert.AreEquivalent(new[] { "RIM", "DETAIL" }, rows.Select(v => string.Join(" ", v.keywords)));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RegisteredShadowKeywordMustExistOnTheFallbackShadowPass(bool rename)
+        {
+            const string shadow = "Tags { \"LightMode\"=\"ShadowCaster\" }";
+            var source = Import("KeySource", Pass("#pragma multi_compile _ OLD", tags: shadow));
+            var target = Import("KeyTarget", Pass("#pragma multi_compile _ " + (rename ? "RIM" : "OLD")) + Pass(tags: shadow));
+            var uses = new ProgramUses();
+            uses.Register(new RuntimeVariant { pass = PassType.ShadowCaster, keywords = new[] { "OLD" } });
+            var maps = rename ? new List<KeywordMap> { new KeywordMap { from = "OLD", to = "RIM" } } : null;
+            using var compiler = new WebCompiler(false);
+            var error = Assert.Throws<ArgumentException>(() => Audit.ReplacementVariants(compiler, source, target, uses, Array.Empty<string>(), maps, false));
+            StringAssert.Contains("ShadowCaster", error.Message);
+            StringAssert.Contains("OLD", error.Message);
+        }
+
+        [Test]
+        public void RegisteredFallbackUsesTheShadowSubshaderThatCompiles()
+        {
+            const string shadow = "Tags { \"LightMode\"=\"ShadowCaster\" }";
+            var source = Import("ShadowSource", Pass(tags: shadow));
+            var target = Import("ShadowTarget", Pass("#pragma multi_compile _ RIM\n#pragma require geometry : RIM", tags: shadow) +
+                "}\nSubShader { Tags { \"Queue\"=\"Transparent\" }\n" + Pass(tags: shadow));
+            var uses = new ProgramUses();
+            uses.Register(new RuntimeVariant { pass = PassType.ShadowCaster, keywords = Array.Empty<string>() });
+            using var compiler = new WebCompiler(false);
+            var draws = new List<RuntimeVariant>();
+            var rows = Audit.ReplacementVariants(compiler, source, target, uses, new[] { "RIM" }, null, false, draws);
+            Assert.IsEmpty(rows.Single().keywords);
+            var draw = draws.Single();
+            Assert.IsNull(compiler.CheckQueue(target, draw.keywords, out int queue, featureDraw: true, collectionPass: draw.pass, materialKeys: draw.materialKeys));
+            Assert.AreEqual((int)RenderQueue.Transparent, queue);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public void RuntimeVariantsFollowFallbackKeywordsAndMaterialState(bool detail)
         {
             var source = Import("Before", Pass("#pragma shader_feature_local _ GAME_RED"));
@@ -235,7 +302,8 @@ namespace Fieldwork.WebShaderBridge.Tests
             foreach (var keys in new[] { new[] { "GAME_RED" }, new[] { "GAME_RED" }, Array.Empty<string>() })
                 uses.Register(new RuntimeVariant { pass = PassType.Normal, keywords = keys });
             var maps = new List<KeywordMap> { new KeywordMap { from = "GAME_RED", to = "WEB_RED" } };
-            var rows = Audit.ReplacementVariants(source, target, uses, detail ? new[] { "DETAIL" } : Array.Empty<string>(), maps, false);
+            using var compiler = new WebCompiler(false);
+            var rows = Audit.ReplacementVariants(compiler, source, target, uses, detail ? new[] { "DETAIL" } : Array.Empty<string>(), maps, false);
             Assert.AreEqual(2, rows.Length);
             Assert.IsTrue(rows.All(r => r.pass == PassType.Normal && r.keywords.Contains("DETAIL") == detail));
             Assert.AreEqual(1, rows.Count(r => r.keywords.Contains("WEB_RED")));
@@ -250,7 +318,8 @@ namespace Fieldwork.WebShaderBridge.Tests
             var target = Import("After", Pass());
             var uses = new ProgramUses();
             uses.Register(new RuntimeVariant { pass = pass, keywords = keyword.Length == 0 ? Array.Empty<string>() : new[] { keyword } });
-            var error = Assert.Throws<ArgumentException>(() => Audit.ReplacementVariants(source, target, uses, Array.Empty<string>(), null, false));
+            using var compiler = new WebCompiler(false);
+            var error = Assert.Throws<ArgumentException>(() => Audit.ReplacementVariants(compiler, source, target, uses, Array.Empty<string>(), null, false));
             StringAssert.Contains(source.name, error.Message);
             StringAssert.Contains(target.name, error.Message);
             StringAssert.Contains(pass.ToString(), error.Message);

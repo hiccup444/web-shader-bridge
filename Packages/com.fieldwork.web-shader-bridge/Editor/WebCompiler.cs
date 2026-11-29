@@ -12,7 +12,7 @@ namespace Fieldwork.WebShaderBridge.Editor
     internal sealed class WebCompiler : IDisposable
     {
         readonly Dictionary<Shader, string> graphImports = new Dictionary<Shader, string>();
-        readonly Dictionary<DrawKey, (string error, int queue)> cache = new();
+        readonly Dictionary<DrawKey, (string error, int queue, string[][] variants)> cache = new();
         readonly Dictionary<DrawKey, HashSet<(string name, string kind)>> samplers = new();
         readonly Dictionary<(Shader, int, int), PassInput> passInputs = new Dictionary<(Shader, int, int), PassInput>();
         readonly Dictionary<Shader, List<(int start, string text)>> subSources = new Dictionary<Shader, List<(int, string)>>();
@@ -71,7 +71,7 @@ namespace Fieldwork.WebShaderBridge.Editor
 
         internal string CheckQueue(Shader shader, string[] keywords, out int queue, int? passIndex = null, int cameraRenderer = -1,
             HashSet<(string name, string kind)> observed = null, HashSet<string> selectedFallbacks = null, bool featureDraw = false,
-            bool projector = false, PassType? collectionPass = null)
+            bool projector = false, PassType? collectionPass = null, HashSet<string> materialKeys = null, List<string[]> projected = null)
         {
             queue = -1;
             if (!shader || shader.name == "Hidden/InternalErrorShader") return "Missing shader reference.";
@@ -79,19 +79,22 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (!graphImports.TryGetValue(shader, out var importError))
                 graphImports[shader] = importError = GraphResources.ImportError(shader);
             if (importError != null) return importError;
-            var key = (shader, passIndex, cameraRenderer, featureDraw, projector, string.Join(" ", keywords.OrderBy(k => k)), collectionPass);
+            string state = string.Join(" ", keywords.OrderBy(k => k, StringComparer.Ordinal));
+            if (materialKeys != null) state += " | " + string.Join(" ", materialKeys.OrderBy(k => k, StringComparer.Ordinal));
+            var key = (shader, passIndex, cameraRenderer, featureDraw, projector, state, collectionPass);
             if (!cache.TryGetValue(key, out var saved))
             {
                 var resources = new HashSet<(string, string)>();
                 var selected = new HashSet<string>();
                 string result = null;
                 bool hardwareUnavailable = false;
-                if (collectionPass.HasValue)
+                var variants = materialKeys == null ? null : new List<string[]>();
+                if (collectionPass.HasValue && materialKeys == null)
                 {
                     try { _ = new ShaderVariantCollection.ShaderVariant(Layout(shader), collectionPass.Value, keywords); }
                     catch (ArgumentException ex) { result = ex.Message; }
                 }
-                result ??= Compile(shader, keywords, passIndex, cameraRenderer, featureDraw, projector, collectionPass, resources, out hardwareUnavailable, out queue);
+                result ??= Compile(shader, keywords, passIndex, cameraRenderer, featureDraw, projector, collectionPass, resources, out hardwareUnavailable, out queue, materialKeys, variants);
                 if (result != null && hardwareUnavailable && !generated.Contains(shader) && !string.IsNullOrEmpty(fallbacks[shader]) && checkingFallbacks.Add(key))
                 {
                     try
@@ -100,7 +103,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                         var fallback = Shader.Find(name);
                         var chain = new HashSet<string>();
                         if (fallback && fallback != shader && !name.EndsWith("/FallbackError", StringComparison.Ordinal) &&
-                            CheckQueue(fallback, keywords, out int fallbackQueue, passIndex, cameraRenderer, resources, chain, featureDraw, projector, collectionPass) == null)
+                            CheckQueue(fallback, keywords, out int fallbackQueue, passIndex, cameraRenderer, resources, chain, featureDraw, projector, collectionPass, materialKeys, variants) == null)
                         {
                             result = null;
                             queue = fallbackQueue;
@@ -127,9 +130,10 @@ namespace Fieldwork.WebShaderBridge.Editor
                 }
                 samplers[key] = resources;
                 usedFallbacks[key] = selected.Count == 0 ? Array.Empty<string>() : selected.ToArray();
-                cache[key] = saved = (result, queue);
+                cache[key] = saved = (result, queue, variants?.ToArray());
             }
             queue = saved.queue;
+            if (saved.error == null && projected != null) projected.AddRange(saved.variants);
             if (saved.error == null && observed != null) observed.UnionWith(samplers[key]);
             if (saved.error == null && selectedFallbacks != null) selectedFallbacks.UnionWith(usedFallbacks[key]);
             return saved.error;
@@ -409,8 +413,18 @@ namespace Fieldwork.WebShaderBridge.Editor
             }
         }
 
+        internal IEnumerable<string[]> FallbackKeywordSets(Shader shader, RuntimeVariant draw)
+        {
+            if (draw.materialKeys == null) return new[] { draw.keywords };
+            var variants = new List<string[]>();
+            var error = CheckQueue(shader, draw.keywords, out _, featureDraw: true, collectionPass: draw.pass,
+                materialKeys: draw.materialKeys, projected: variants);
+            if (error != null) throw new ArgumentException(error);
+            return variants;
+        }
+
         string Compile(Shader shader, string[] keywords, int? passIndex, int cameraRenderer, bool featureDraw, bool projector,
-            PassType? collectionPass, HashSet<(string, string)> resources, out bool hardwareUnavailable, out int queue)
+            PassType? collectionPass, HashSet<(string, string)> resources, out bool hardwareUnavailable, out int queue, HashSet<string> materialKeys, List<string[]> projected)
         {
             hardwareUnavailable = true;
             queue = -1;
@@ -430,6 +444,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             for (int s = 0; s < data.SerializedSubshaderCount; s++)
             {
                 resources.Clear();
+                projected?.Clear();
                 var sub = data.GetSerializedSubshader(s);
                 string pipeline = sub.FindTagValue(new ShaderTagId("RenderPipeline")).name;
                 if (!MatchesPipeline(sub))
@@ -532,6 +547,11 @@ namespace Fieldwork.WebShaderBridge.Editor
                         continue;
                     }
                     var active = new HashSet<string>(keywords.Where(input.declared.Contains), StringComparer.Ordinal);
+                    if (materialKeys != null)
+                    {
+                        active.UnionWith(materialKeys.Where(input.declared.Contains));
+                        projected.Add(active.OrderBy(k => k, StringComparer.Ordinal).ToArray());
+                    }
                     var groups = ShaderSource.RequiredKeywordSets(input.program, input.declared, active, platform);
                     string[] passKeys = ShaderSource.PassKeywords(groups, active);
                     active.UnionWith(passKeys);
@@ -622,6 +642,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     errors.Add(shader.name + " / subshader " + s + ": no Web pass for " + collectionPass.Value + " [" + variant + "].");
                 if (compilerError) break;
             }
+            projected?.Clear();
             foreach (var message in ShaderUtil.GetShaderMessages(shader))
                 if (message.severity == ShaderCompilerMessageSeverity.Error &&
                     (message.platform == ShaderCompilerPlatform.None || message.platform == ShaderCompilerPlatform.GLES3x))
