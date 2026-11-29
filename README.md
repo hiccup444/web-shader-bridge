@@ -1,6 +1,6 @@
 # Web Shader Bridge
 
-Find and fix materials that won't render in a Unity WebGL 2 build. Works with Built-in and URP. Desktop builds keep the original shaders.
+Find and fix materials that won't render in a Unity WebGL 2 build. Supports the Built-in Render Pipeline and URP. Desktop builds use the original shaders.
 
 ## Quick start
 
@@ -10,13 +10,12 @@ Find and fix materials that won't render in a Unity WebGL 2 build. Works with Bu
    https://github.com/hiccup444/web-shader-bridge.git?path=/Packages/com.fieldwork.web-shader-bridge#v0.3.0
    ```
 
-2. Install **Web Build Support** for your Editor. In **File > Build Profiles**, switch to **Web** and add your scenes.
-3. Open **Tools > Web Shader Bridge** and click **Prepare for Web**. Review any suggested replacements. Choose **Build and Run Web** to check the result in your browser.
+2. Install **Web Build Support** for your Unity version. In **File > Build Profiles**, switch to **Web** and add your scenes.
+3. Open **Tools > Web Shader Bridge** and click **Prepare for Web**. If a replacement could change how a material looks, you can compare it in Scene view before approving it.
+4. Click **Build and Run Web** to see the result in your browser.
 
 To try one material, right-click it in the Project window and choose **Web Shader Bridge > Preview for WebGL 2**.
 
 ![Reviewing the Color Cards sample in Unity](Releases~/0.3.0-preview.11/Dashboard.jpg)
 
 [Project guide](Packages/com.fieldwork.web-shader-bridge/Documentation~/index.md) | [Tested versions](Packages/com.fieldwork.web-shader-bridge/Documentation~/Compatibility.md) | [Downloads](https://github.com/hiccup444/web-shader-bridge/releases) | [MIT license](LICENSE)
-
-If you uninstall after importing Color Cards, remove the sample's `Editor` folder first. You can keep its scene, materials, and shaders.

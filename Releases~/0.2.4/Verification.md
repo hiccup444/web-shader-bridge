@@ -2,7 +2,7 @@
 
 ## Regression tests
 
-On 6000.0.65f1 with URP 17.0.4, 10 of the 13 focused cases failed on 0.2.2. All 13 passed on 0.2.4.
+On Unity 6000.0.65f1 with URP 17.0.4, 10 of the 13 regression tests failed with 0.2.2. All 13 passed with 0.2.4.
 
 | Case | Result on 0.2.4 |
 | --- | --- |
@@ -20,7 +20,7 @@ On 6000.0.65f1 with URP 17.0.4, 10 of the 13 focused cases failed on 0.2.2. All 
 | Community shaders and explicit passes | 84/84 | 47/47 |
 | Total | 486/486 | 574/574 |
 
-All six reports ran on the release tarball. `compiler-cases.tsv` contains the 1,060 decisions and points to the original row for each.
+All six tests used the release tarball. `compiler-cases.tsv` lists the 1,060 results and the source row for each one.
 
 ## Player and Editor checks
 

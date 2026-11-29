@@ -4,7 +4,7 @@
 
 A Screen Space decal covered 1,600 green pixels before and after installing the package. In the shared-shader scene, hiding the original projector removed all 288 blue pixels while the green replacement stayed visible. Chrome and Firefox agreed on Unity 6000.0.65f1 / URP 17.0.4 and 6000.3.17f1 / URP 17.3.0.
 
-Each Editor passed 29 projector and depth checks. Both browsers sampled moving geometry in six depth configurations under Render Graph and Compatibility Mode. On Unity 6.3 the compatibility build required the Web `URP_COMPATIBILITY_MODE` define. The initial compile failure is separate from the completed run.
+Each Editor passed 29 projector and depth checks. Both browsers sampled moving geometry in six depth configurations under Render Graph and Compatibility Mode. On Unity 6.3, the Compatibility Mode build passed after adding `URP_COMPATIBILITY_MODE` to the Web scripting defines.
 
 Unity 6.0 checked all 58 official Shader Graph examples and 10 cases involving cameras, renderer features and explicit passes. Preview.2 failed eight of those ten and rejected the stock projector.
 

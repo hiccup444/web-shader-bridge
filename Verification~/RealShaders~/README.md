@@ -1,6 +1,6 @@
-# Shader fixtures
+# Test projects for third-party shaders
 
-From `Verification~/RealShaders~`, fetch the revisions in `sources.json` and build a gallery in an empty project.
+Run these commands from `Verification~/RealShaders~` to download the shader versions listed in `sources.json` and build the gallery in a new project.
 
 ```text
 python fetch.py C:/ShaderTests/data
@@ -22,7 +22,7 @@ The baseline is Unity 6000.0.65f1 with Web Build Support. Use `--pipeline builti
 | community | Mochie, UI Extensions, NiloCat, NoiseShader and KinoBokeh | SHADER_GALLERY |
 | text | TextMesh Pro full and mobile distance-field shaders | TEXT_GALLERY |
 
-The default actions prepare the scene, verify the plan, build the player and run Edit Mode tests. Choose actions for individual suites.
+By default the script prepares the scene, checks the plan, builds the player and runs the Edit Mode tests. Use `--actions` to run specific checks.
 
 - `--actions corpus stress` runs the gallery compiler matrix. `--suite community --actions community` checks the published pass and keyword cases.
 - `--suite text --actions text-import prepare verify build` imports the TMP atlas from Unity UI 2.0.0.

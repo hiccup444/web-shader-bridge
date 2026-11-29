@@ -17,9 +17,9 @@ The texture warning counts sampler array elements against the 16 fragment textur
 | Community shaders | Both Web players built. The URP player ran in both browsers. |
 | Addressables 2.7.6 and HDRP 17.0.4 | External catalog load and draw in Chrome. Unsupported-pipeline diagnostic in HDRP. |
 
-## Compiler evidence recovered after publication
+## Correction to the compiler results
 
-The original report counted 284 corpus and community results. Its ZIP exported only the 47 URP community rows. At cutoff, the separate keyword runs had recorded 256/344 Built-in and 240/432 URP cases.
+The original report counted 284 gallery and community results, but the ZIP contained only the 47 URP community rows. At the time, the separate keyword tests had recorded 256 of 344 Built-in cases and 240 of 432 URP cases.
 
 The updated archive includes all six completed reports from the same release tarball. All 1,060 decisions matched. `compiler-cases.tsv` contains the individual results. Under `historical/cutoff/`, `compiler-cases.tsv` is the original 47-row export and `recorded-cases.tsv` is the 284-row record.
 

@@ -2,7 +2,7 @@
 
 ## Release tarball
 
-The final tarball passed one browser run, a clean Built-in install with `WebBuild.Verify`, and an Editor test for an inherited Keijiro texture and tint. The fresh URP install and final URP player were incomplete when this report closed.
+The release tarball passed one browser run, a fresh Built-in install with `WebBuild.Verify`, and an Editor test for an inherited Keijiro texture and tint. Testing on a fresh URP install and its Web player was incomplete.
 
 ## Earlier builds
 
@@ -15,7 +15,7 @@ The earlier gallery runs used Unity 6000.0.65f1 with Built-in and URP 17.0.4, pl
 
 - Fixing the DELTation URP tag restored ten toon presets. UnityChan raster, Roystan's linked shadow pass and the Keijiro triplanar materials matched their references.
 - The water, blit, UI, texture-array and sprite tests changed the input between draws to check the effect was visible.
-- Poiyomi 9.3 and 10.0 compiled after lowering the shader target. Visual parity was unverified on this release.
+- Poiyomi 9.3 and 10.0 compiled after lowering the shader target. This release didn't compare their rendering with the originals.
 - Build checks covered interrupted and repeat Web builds, Windows D3D11, a separate Addressables 2.7.6 catalog and the HDRP 17.0.4 diagnostic.
 
 The test data identifies the tarball for each run.

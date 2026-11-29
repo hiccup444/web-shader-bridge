@@ -6,7 +6,7 @@
   "author": {
     "name": "hiccup444"
   },
-  "description": "Audit WebGL 2 shader variants and apply reviewed material substitutions in Web players.",
+  "description": "Find and fix materials that won't render in a Unity WebGL 2 build. Supports the Built-in Render Pipeline and URP.",
   "unity": "6000.0",
   "unityRelease": "65f1",
   "dependencies": {
@@ -16,7 +16,7 @@
   "samples": [
     {
       "displayName": "Color Cards",
-      "description": "Three unlit cards exercise original, converted and fallback materials.",
+      "description": "The green card uses its original shader, the blue card uses a converted shader and the red card uses a fallback.",
       "path": "Samples~/Color Cards"
     }
   ],

@@ -2,7 +2,7 @@
 
 ## Standard to URP/Lit
 
-Eight materials covered matte, glossy, cutout, fade, transparent, metallic map, specular map and albedo-alpha gloss. On 6000.0.65f1 with URP 17.0.4, each matched a stock URP/Lit reference in Chrome and Firefox. Across each 192 by 192 RGB frame, zero pixels differed by more than four channel levels. Windows D3D11 used the original Standard shaders.
+The eight materials covered matte, glossy, cutout, fade, transparent, metallic maps, specular maps and gloss from albedo alpha. In Chrome and Firefox on Unity 6000.0.65f1 with URP 17.0.4, every pixel in each 192 by 192 frame was within four RGB levels of the stock URP/Lit reference. Windows D3D11 used the original Standard shaders.
 
 ## Rendering settings and Build Profiles
 

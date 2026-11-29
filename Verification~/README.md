@@ -1,6 +1,6 @@
 # Verification
 
-Check out the tag you want to test. Run these commands from `Verification~` on Windows with the matching Unity Editor and Web Build Support. Use disposable projects. The runners change build settings and some tests deliberately interrupt Unity. Browser checks use Node 22, Chrome or Firefox, and Python with Pillow for image comparisons.
+These are the tests used for package releases. To run them on Windows, check out the package tag and open a terminal in `Verification~`. Install the matching Unity Editor with Web Build Support. Use empty test projects because the scripts change build settings and one test stops the Editor during a build. Browser tests use Node 22, Chrome or Firefox, and Python with Pillow for screenshots.
 
 ## Color Cards
 
@@ -8,10 +8,11 @@ Check out the tag you want to test. Run these commands from `Verification~` on W
 python sample.py --editor <Unity.exe> --package <release.tgz> --project <empty-project> --pipeline builtin --actions import prepare tests extras missing compiler interrupt web repeat windows windows-player
 ```
 
-Use a second empty project with `--pipeline urp` for URP 17.0.4. Check the sample in Chrome after the build.
+For URP 17.0.4, run the same command in a second empty project with `--pipeline urp`. To check the three cards in both browsers, run these commands after the Web build.
 
 ```text
-node Browser~/smoke.mjs <project>
+node Browser~/smoke.mjs <project> COLOR_CARDS
+node Browser~/firefox.mjs <project> COLOR_CARDS
 python Browser~/pixels.py <project>
 ```
 
@@ -19,7 +20,7 @@ Run `python RuntimeVariants~/verify.py --editor <Unity.exe> --package <release.t
 
 For Addressables, install 2.7.6 in another sample project. Copy `Addressables~/AddressableProbe.cs` into the verification Editor assembly and `CatalogPlayerProbe.cs` into `Assets/Verification`. Add Editor references to `Unity.Addressables`, `Unity.Addressables.Editor` and `Unity.ResourceManager`. Run `ReleaseProbe.Import`, `ReleaseProbe.Prepare`, `AddressableProbe.Run` and `ReleaseProbe.Build` in order. Use `node Browser~/smoke.mjs <project> ADDRESSABLE_WEB` to check the catalog draw. For HDRP, run `UnsupportedProbe.Run` in a project with HDRP installed. These methods are in `Fieldwork.WebShaderBridge.Verification`.
 
-## Compiler evidence
+## Compiler results
 
 In each pipeline run the gallery's `corpus stress` actions and the community project's `community` action. [Shader fixture setup](RealShaders~/README.md)
 
@@ -67,13 +68,13 @@ Use `--from-mapping` with the material player test to reuse a completed mapping 
 
 ## Pack a release tarball
 
-From the repo root, substitute the release tag and archive the package directory.
+From the repository root, use the tag for the version you want to package.
 
 ```text
 git archive --format=tar.gz --prefix=package/ --output=<release.tgz> <tag>:Packages/com.fieldwork.web-shader-bridge
 ```
 
-Attach the tested tarball and test data to the GitHub release. Check the download's SHA-256 against the local archive.
+Each release report lists the SHA-256 of the tested tarball.
 
 ## Standard particle materials
 

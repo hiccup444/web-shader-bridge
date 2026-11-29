@@ -16,7 +16,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         public static void Scan() => Check(Audit.Run(Inventory.Scenes(), false, true));
         public static void Preview() => Check(Audit.Run(Inventory.Scenes(), true, true));
 
-        // CI can validate and consume a reviewed plan without accepting new proposals.
+        // A batch build uses the plan saved in the Editor.
         public static void Verify() => Verify(Inventory.Scenes());
 
         internal static void Check(Audit audit)

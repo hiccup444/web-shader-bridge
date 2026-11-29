@@ -2,20 +2,20 @@
 
 ## 0.3.0
 
-- Show when the Web scene list is empty and let developers inspect a material's diagnostic from its review card.
-- Preserve registered runtime keyword variants on Web replacements. Report pass and keyword combinations that a fallback cannot represent.
-- Revert the complete preparation after approving appearance changes, including preparations with only manual approvals.
+- The dashboard shows when the Web profile has no scenes. Each material's review card explains why it needs a fix.
+- Web replacements now keep registered runtime keyword variants. If a fallback doesn't support a registered pass or keyword combination, the audit identifies it.
+- **Revert last preparation** now undoes the material replacements you approved, even when every change needed approval.
 
 ## 0.3.0-preview.11
 
-- Prepare for Web shows proposed edits before saving. The dashboard groups materials by shader and lets you review each appearance change.
-- Changes to build inputs clear build readiness. Rendering risks and failed checks appear beside the build action.
+- **Prepare for Web** shows the proposed edits before saving. The dashboard groups materials that use the same shader so you can review their replacements together.
+- Editing a material, scene or build setting disables **Build and Run Web** until you prepare the project again. Rendering warnings and failed checks appear beside the button.
 - Particle previews identify the vertex streams needed for stock URP flipbooks and normal maps.
 
 ## 0.3.0-preview.10
 
-- Added Fix all with revert, Scene view comparisons and a Web setup checklist.
-- Added scene lighting checks, downloadable problem reports and portable fallback rules.
+- Added a button to apply safe fixes, an option to revert them and a Web setup checklist. You can compare a replacement with the original material in Scene view.
+- Added scene lighting checks, a problem report you can save to a file, and import and export for fallback rules.
 
 ## 0.3.0-preview.9
 

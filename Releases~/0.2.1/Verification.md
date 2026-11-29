@@ -4,7 +4,7 @@
 
 Unity 6000.0.65f1 passed 50 Edit Mode tests in Built-in and 52 in URP 17.0.4. Both projects imported Color Cards, recovered from an interrupted Web build, built twice, and ran on Windows D3D11 with the original shaders. Removing a required fallback blocked a build. Restoring it allowed two builds in the same Editor process.
 
-All 1,060 compiler decisions matched. They cover the shader corpus (58 Built-in, 95 URP), keyword variants (344, 432) and community shaders (84, 47). A deliberately broken Triplanar fixture failed the verification suites.
+All 1,060 compiler results matched expectations. The shader gallery covered 58 Built-in and 95 URP cases, keyword tests covered 344 and 432, and community shaders covered 84 and 47. The tests also caught a deliberately broken Triplanar shader.
 
 ## Materials and passes
 

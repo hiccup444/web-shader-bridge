@@ -1,8 +1,17 @@
 # Compatibility
 
-WebGL 2 (OpenGL ES 3.0) on Unity 6. The baseline is 6000.0.65f1 on Windows x64. Install Web Build Support for the same Editor. Use Built-in or URP across all Web quality levels. The URP player tests used forward rendering.
+Use the Built-in Render Pipeline or URP at every Web quality level. Install **Web Build Support** for your Unity Editor. The package targets WebGL 2 (OpenGL ES 3.0). The URP player tests used forward rendering.
 
-[Current release verification](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0/Releases~/0.3.0/Verification.md) lists the Editor versions, browsers and GPU tested with this package. Earlier runs are listed below.
+## Tested with 0.3.0
+
+| Unity Editor | Pipeline | Tests on Windows x64 |
+| --- | --- | --- |
+| 6000.0.65f1 | Built-in and URP 17.0.4 | Color Cards in Chrome and Firefox, repeated and interrupted Web builds, original shaders in Windows players |
+| 6000.3.17f1 | URP 17.3.0 | Standard material replacements and Web Build Profile quality settings |
+
+[Browser versions, GPU and test results](https://github.com/hiccup444/web-shader-bridge/blob/main/Releases~/0.3.0/Verification.md)
+
+## Earlier preview releases
 
 | Unity Editor | Pipeline | Tests |
 | --- | --- | --- |
@@ -11,9 +20,9 @@ WebGL 2 (OpenGL ES 3.0) on Unity 6. The baseline is 6000.0.65f1 on Windows x64. 
 | 6000.3.17f1 | Built-in and URP 17.3.0 | Shader galleries, URP material mapping, Web Build Profile quality overrides. [Quality checks](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.9/Releases~/0.3.0-preview.2/Verification.md) |
 | 6000.4.12f1, 6000.5.11f1, 6000.6.11f1 | URP 17.4.0, 17.5.0, 17.6.0 respectively | Eight Standard materials per Editor in Chrome and Firefox. Windows kept the originals. [Version matrix](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0-preview.9/Releases~/0.3.0-preview.7/Verification.md) |
 
-The starter rules use UnityChan Toon Shader 2.0.9 and TextMesh Pro Essentials. The Toony Colors Pro 2 Hybrid rule checks the installed shaders and property types. Its appearance still needs a test with the licensed assets.
+The starter rules cover UnityChan Toon Shader 2.0.9 and TextMesh Pro Essentials. The Toony Colors Pro 2 Hybrid rule checks the shaders and property types in your project. I haven't tested its appearance with the licensed assets.
 
-The reports identify the package version used for each run. Other checks include Addressables 2.7.6 (separate catalog), Unity UI 2.0.0 with TextMesh Pro Essentials, and the HDRP 17.0.4 setup diagnostic. [Upstream shaders tested](Real-shaders.md)
+Other tests covered a separate Addressables 2.7.6 catalog, Unity UI 2.0.0 with TextMesh Pro Essentials, and the setup warning for HDRP 17.0.4. [Third-party shaders tested](Real-shaders.md)
 
 ## Web effects
 
@@ -21,4 +30,4 @@ The reports identify the package version used for each run. Other checks include
 - **Geometry and tessellation.** Supply a raster fallback. Set a lighter fallback if a shader exceeds the target GPU's texture or vertex limits.
 - **HDRP.** Migrate the pipeline and materials to URP or Built-in before scanning. [Unity migration guide](https://docs.unity.com/en-us/engine/6000.6/manual/render-pipelines/universal-render-pipeline/introduction/installing-and-configuring-urp/migrating-from-hdrp/convert-hdrp-shaders-to-urp)
 
-WebGPU, XR and deferred rendering are outside the tested scope. For runtime loads and separately built content, see [build coverage](index.md#build-coverage).
+WebGPU, XR and deferred rendering haven't been tested. [Runtime loads, Addressables and AssetBundles](index.md#build-coverage)

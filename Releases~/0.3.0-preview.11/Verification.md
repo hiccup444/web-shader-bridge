@@ -11,8 +11,8 @@ Both baseline projects installed the tarball and imported Color Cards. The Web b
 ## Dashboard
 
 - Reviewed 25 materials sharing one shader in groups of 10, 10 and 5. Build and Run opened Unity's WebGL build handler with the run option enabled.
-- Editing a shader or a build scene cleared build readiness. Reloading scripts kept the last review visible and required a fresh check.
-- Switching between two Web Build Profiles cleared readiness in both directions and preserved the saved plan until preparation.
+- Editing a shader or build scene disabled **Build and Run Web**. After a script reload, the last review stayed visible and the dashboard required a new check.
+- Switching Web Build Profiles disabled the build button in both directions. The saved plan changed only after the next preparation.
 - The stock 3D URP template prepared twice with three compatible materials and no plan changes.
 - Cancel preserved the material plan, rules, quality settings and undo history.
 - Upgrading from preview.10 preserved the plan, rules and 404 materials.

@@ -180,7 +180,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             change.planChanged = true;
             change.afterPlan = after;
             change.planGuid = guid;
-            // The staging record can restore this approval on its own until it becomes the completed journal.
+            // Save the previous plan before writing the approval so an interrupted write can be undone.
             Recipe.Write(Pending, JsonUtility.ToJson(change));
             bool writing = false;
             try

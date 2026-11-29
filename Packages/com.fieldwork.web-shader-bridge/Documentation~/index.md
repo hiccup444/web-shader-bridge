@@ -2,21 +2,28 @@
 
 ## Try one material
 
-Right-click a material, shader or Shader Graph in the Project window and choose **Web Shader Bridge > Preview for WebGL 2**. Use **Draw as** if a particle, projector or renderer feature draws it. Preview shows which properties carry over and what might look different. Choose **Compare in Scene view** to see both materials on the same mesh under the same lighting. Select a scene mesh using the material to preview its geometry. Camera effects, particle streams and the browser GPU still need a player test. Choose **Use ... on Web** to accept a replacement, or **Save Web shader copy** to export a verified edit.
+Right-click a material, shader or Shader Graph in the Project window and choose **Web Shader Bridge > Preview for WebGL 2**. If a particle system, projector or renderer feature uses the material, select it under **Draw as**.
+
+Preview shows which properties the replacement keeps. Select a mesh that uses the material, then click **Compare in Scene view** to see both versions on that mesh. Check camera effects and particle vertex streams in a Web build.
+
+Choose **Use ... on Web** to accept a replacement. **Save Web shader copy** exports the edited shader.
 
 ## Prepare a project
 
-1. Install **Web Build Support** for your Editor. Switch to **Web** in **File > Build Profiles** and add your scenes.
-2. Open **Tools > Web Shader Bridge** and click **Prepare for Web**. It checks the materials used by the build. Review the proposed plan and camera texture edits, then choose **Apply changes**. A pipeline with a confirmed custom texture provider needs manual review. **Revert last preparation** restores the previous plan and Web quality settings. It keeps later edits to those files and reports a conflict. Expand the shader under **Review changes to appearance** to compare and approve materials. Group approval covers the materials on the displayed page. Revert includes the approvals that finished the preparation.
-3. Choose **Build and Run Web**. If you edit materials, scenes or build settings, prepare the project again.
+1. Install **Web Build Support** for your Unity version. Switch to **Web** in **File > Build Profiles** and add your scenes.
+2. Open **Tools > Web Shader Bridge** and click **Prepare for Web**. Check the proposed shader and camera texture changes, then choose **Apply changes**.
+3. Under **Review changes to appearance**, compare any suggested replacements and approve the ones you want. If several materials share a shader, expand the group. Approving a page covers only the materials shown on that page.
+4. Click **Build and Run Web**. Prepare again if you change a material, scene or build setting.
 
-Under **Advanced options**, use **Report a problem** to save a text file with the Editor version, build profile, scene paths and audit findings. Review it before attaching it to an issue.
+**Revert last preparation** restores the previous material plan and Web quality settings, including changes you approved individually. If you edited those files afterward, the window reports the conflict and keeps your edits.
 
-Commit `ProjectSettings/WebShaderBridge.asset` and `Assets/WebShaderBridge`. **Scan** and **Preview** write the audit log to `Library/WebShaderBridge/audit.txt`. Under **Advanced options**, **Scan** checks originals, **Preview** tests fixes and **Apply** saves the reviewed plan. Canceling a scan leaves the saved plan intact. Apply again after removing a rule to drop its generated assets. Changes to shader inputs or keywords may need another approval. After upgrading from a preview, prepare again if a replaced shader has entries in a Shader Variant Collection.
+Under **Advanced options**, **Scan** checks the original shaders, **Preview** tests fixes, and **Apply** saves the changes you reviewed. You can cancel a scan without losing the saved plan. After removing a rule, apply again to remove its generated assets. Changes to shader inputs or keywords can require another approval.
+
+Find the scan and preview log at `Library/WebShaderBridge/audit.txt`. **Advanced options > Report a problem** saves the findings, Editor version, build profile and scene paths in one text file. Review it before attaching it to an issue.
 
 ## URP settings
 
-Choose the Web quality level on the finding before applying a settings change. The bridge copies affected pipeline and renderer assets to `Assets/WebShaderBridge/Quality`. Unity 6.0 uses the Web platform's quality levels. On 6.3, a profile with its own quality list gets a private copy of the affected level.
+In **Rendering settings**, choose the Web quality level you want to change. The bridge saves copies of the affected pipeline and renderer assets in `Assets/WebShaderBridge/Quality`. Unity 6.0 uses the Web platform's quality levels. On Unity 6.3, a Web profile with its own quality list gets a copy of the level you change.
 
 | Finding | What to do |
 | --- | --- |
@@ -27,7 +34,7 @@ Choose the Web quality level on the finding before applying a settings change. T
 | Scene lighting | Bake indirect lighting for realtime GI. Check directional lightmaps in a WebGL 2 player. For a non-directional bake, change Directional Mode and regenerate lighting. [Unity Web graphics](https://docs.unity3d.com/6000.0/Documentation/Manual/webgl-graphics.html) |
 | HDR, MSAA or bloom | Check these under **Optional speedups** if the player runs slowly. |
 
-Automatic camera texture checks cover Shader Graph and stock URP particle shaders. For handwritten water, refraction and depth-fade shaders, check Opaque Texture or Depth Texture on the Web pipeline and camera. Test the effect in its actual render pass.
+The bridge checks camera textures for Shader Graph and Unity's URP particle shaders. For handwritten water, refraction or depth-fade shaders, check **Opaque Texture** or **Depth Texture** on the Web pipeline and camera, then test the pass that draws the effect.
 
 For a missing subgraph or a failed Custom Function, choose **Open Shader Graph** to inspect the graph. The project scan uses scene camera overrides and the pass selected by Full Screen Pass or Render Objects.
 
@@ -44,15 +51,15 @@ Use **Upgrade earlier material replacements** to review an old rule. For a proje
 
 ## Fallback rules
 
-Under **Advanced options**, open **Shareable fallback rules** to browse starter mappings for UnityChan Toon Shader 2 tessellation, TextMesh Pro Distance Field and Toony Colors Pro 2 Hybrid outlines. Install the source and replacement shaders first. TCP2 checks the installed importer assets and property types. Review the outline or geometry change on a material before applying it.
+**Advanced options > Shareable fallback rules** includes mappings for UnityChan Toon Shader 2 tessellation, TextMesh Pro Distance Field and Toony Colors Pro 2 Hybrid outlines. Install both shaders and preview the result on a material.
 
-**Export shared rules** saves a JSON pack. In another project, use **Open pack** and add the rules you want. Existing shared rules and material overrides take precedence.
+To move rules between projects, choose **Export shared rules**, then **Open pack** in the other project. Existing rules take precedence.
 
 Set **Shader** and **Fallback** for a shared rule, or **Material** and **Fallback** for an override. The material rule takes priority. Enable **Always Use On Web** if the original compiles but renders incorrectly. To test a shader's primary passes when Unity selects its authored fallback, choose **Try the original passes**.
 
 Matching properties and keywords carry over. Under **From** and **To**, map names that differ, such as `_MainTex` and `_BaseMap`. Texture mappings include tiling and offset. Use **Copy**, **Enable** or **Disable** for keyword overrides. Check both the cutoff property and `_ALPHATEST_ON` for cutout materials.
 
-A candidate can change a renderer list, a shader target or an old URP tag. If Preview offers **Try a WebGL-only copy** for a vertex-output limit, test it on the lowest-spec GPU you support. For VRC Light Volumes, **Use unclustered Web lighting** selects the library's alternative light loop. Accept an edit that replaces integer texture reads with zero only if the effect can discard those values.
+Preview can suggest an edit to a shader's renderer list, target or URP tag. If it offers **Try a WebGL-only copy** for a vertex-output limit, test the result on the lowest-spec GPU you support. For VRC Light Volumes, **Use unclustered Web lighting** selects the library's alternative light loop. Only accept a change that replaces integer texture reads with zero if the effect works without those values.
 
 ## Build coverage
 
@@ -60,12 +67,12 @@ A candidate can change a renderer list, a shader target or an old URP tag. If Pr
 | --- | --- |
 | Scenes and prefabs | Build Profile scenes and their dependencies, including shared materials and variants. The build hook uses the scenes passed to `BuildPipeline.BuildPlayer`. The interactive scan also checks project prefabs. |
 | Project settings | Preloaded assets, always-included shaders, shader variant collections, and materials or shaders referenced by Web pipelines and renderer features. |
-| Resources and Dynamic Roots | Player Resources are scanned automatically. Register a material, prefab or other asset under **Dynamic Roots** for project-specific loads. Use your normal loading path to ship it. |
-| Renderer features | Meshes and sprites need a color pass for the active renderer. Decals and indexed feature draws use their own passes. A material in Resources can be used only by an explicit pass. |
+| Resources and Dynamic Roots | The scan includes player Resources. If your code loads other assets, add them under **Dynamic Roots** and include them in the build through your usual loading system. |
+| Renderer features | Meshes and sprites need a color pass for the active renderer. Decals and renderer features can draw a specific pass. If only a renderer feature uses a material in Resources, the audit checks the pass that feature draws. |
 | Runtime shaders | Direct shader references retain their original build variants. Register representative materials for string-based loads and script-created materials. Register runtime pass and keyword combinations in a preloaded Shader Variant Collection. Preparation includes them on generated Web shaders. For a fallback with different keywords, map them in the rule and use the replacement names when toggling them at runtime. |
 | Addressables and AssetBundles | Separately built groups, catalogs and bundles need their own Web materials. Test loading the built content by address. |
 
-Substitutions update shared material instances before the first scene's `Awake`. The player holds those assets for its lifetime. Property remaps copy values at startup. If gameplay later writes a property such as `_MainTex`, the replacement must support that name or the script must write its mapped property, such as `_BaseMap`. Test animated properties in the player. Scripts in another `BeforeSceneLoad` callback have no guaranteed order relative to the bridge.
+The bridge updates shared materials before the first scene's `Awake` and keeps them loaded. Property remaps run once. If a script or animation changes `_MainTex` later, the replacement must support that name or the caller must use the mapped name, such as `_BaseMap`. Unity does not guarantee the order of `BeforeSceneLoad` callbacks.
 
 ## Windows reports a missing SRP Core source file
 
@@ -75,15 +82,21 @@ Unity 6000.5.11f1 can install without `ReadonlyMaterialConverter.MaterialReferen
 
 The project has one active Web material plan. Prepare again after switching Web profiles with different scenes or quality settings.
 
-Before removing the package, revert the last preparation if you want the previous Web settings back. For earlier quality repairs, restore the Web quality assignments from version control or choose their original pipelines in Quality settings and the affected Build Profile. Remove the generated material plan. Remove Web pipeline copies once their assignments and other project references have been cleared. Keep the rules file if you plan to reinstall.
+Before uninstalling:
+
+1. Use **Revert last preparation** if you want the previous Web settings back. For older quality changes, restore the assignments from version control or select the original pipelines in Quality settings and the affected Build Profile.
+2. Remove the generated material plan. Once the project no longer references the Web pipeline copies, you can remove those too. Keep `ProjectSettings/WebShaderBridge.asset` if you plan to reinstall.
+3. If you imported Color Cards, remove the sample's `Editor` folder before uninstalling the package. You can keep its scene, materials and shaders.
 
 ## Upgrade an older install
 
 If your Git dependency points to the repository root, replace its URL in `Packages/manifest.json` with the one in the [quick start](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0/README.md#quick-start).
 
+If you're upgrading from a preview and a Shader Variant Collection references a shader you replace, run **Prepare for Web** again.
+
 ## Batch mode
 
-Commit the reviewed rules and plan, then run your normal Web build. To check the plan without building a player, use this command.
+Commit `ProjectSettings/WebShaderBridge.asset` and `Assets/WebShaderBridge` so teammates and build machines use the same rules and plan. Your normal Web build uses that plan. To check it without building a player, run the following command.
 
 ```text
 Unity -batchmode -quit -projectPath <project> -buildTarget WebGL -executeMethod Fieldwork.WebShaderBridge.Editor.WebBuild.Verify -logFile <log>

@@ -1,6 +1,6 @@
-# 0.3.0-preview.12 candidate
+# 0.3.0-preview.12 (unpublished)
 
-Unpublished candidate. See the [0.3.0 release verification](../0.3.0/Verification.md) for the final package.
+These results cover the unpublished build that preceded 0.3.0. [Stable release results](../0.3.0/Verification.md)
 
 | Unity 6000.0.65f1 | Completed |
 | --- | --- |
@@ -9,7 +9,7 @@ Unpublished candidate. See the [0.3.0 release verification](../0.3.0/Verificatio
 
 With strict variant matching, the converted shader and a fallback with a renamed keyword both rendered green before the toggle and red after it. Preview.11 rendered magenta after the toggle. Chrome used the GeForce RTX 4060 Ti through ANGLE Direct3D 11. Firefox also passed.
 
-Revert restored the original plan after the final appearance approval. A later approval-only preparation kept earlier work, and an external plan edit survived a stale approval click. All 10 focused Editor tests passed.
+Revert restored the original plan after the last material approval. Reverting a later set of approvals kept earlier changes. If the plan changed during review, clicking **Approve** preserved that edit. All 10 Editor tests for these cases passed.
 
 The URP player and Windows checks, full compiler corpus, remaining integration suites and tagged Git install were incomplete for this candidate.
 

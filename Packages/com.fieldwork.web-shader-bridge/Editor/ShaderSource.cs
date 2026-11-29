@@ -241,7 +241,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     if (extra == 0) continue;
                     string name = path.Substring(path.LastIndexOf('/') + 1);
                     int copies = Math.Min(extra + 1, donorCount(path));
-                    // With expanded slots, an explicit pass index addresses that particular donor pass.
+                    // Unity can expose duplicate UsePass matches as separate pass indices.
                     if (copies > 1 && Enumerable.Range(slot, copies).All(i => string.Equals(importedName(i), name, StringComparison.OrdinalIgnoreCase)))
                     {
                         for (int i = 0; i < copies; i++) linked[slot + i] = (path, i);
