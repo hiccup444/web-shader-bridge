@@ -96,7 +96,7 @@ Before uninstalling:
 
 ## Upgrade an older install
 
-To upgrade a Git install, replace the package URL in `Packages/manifest.json` with the one in the [quick start](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.1/README.md#quick-start), then choose **Prepare for Web** again.
+To upgrade a Git install, replace the package URL in `Packages/manifest.json` with the one in the [quick start](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.2/README.md#quick-start), then choose **Prepare for Web** again.
 
 ## Batch mode
 
@@ -112,4 +112,4 @@ Import **Color Cards** from the **Samples** tab. Open `ColorCards.unity`, add it
 
 ## Tests
 
-Install Unity Test Framework, add `com.fieldwork.web-shader-bridge` to `testables` in `Packages/manifest.json` and switch to Web. In Edit Mode, run **Fieldwork.WebShaderBridge.Editor.Tests**. [Build and browser tests](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.1/Verification~/README.md)
+Install Unity Test Framework, add `com.fieldwork.web-shader-bridge` to `testables` in `Packages/manifest.json` and switch to Web. In Edit Mode, run **Fieldwork.WebShaderBridge.Editor.Tests**. [Build and browser tests](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.2/Verification~/README.md)

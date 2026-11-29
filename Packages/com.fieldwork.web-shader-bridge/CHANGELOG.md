@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.3.2
 
-- Fixed a fallback keyword on one pass blocking another pass that doesn't use it.
+- Fixed a forward-pass keyword on a fallback material causing the audit to reject a valid shadow pass.
 - Materials used only by `EditorOnly` scene objects or their children no longer require a Web fallback, even when they share an asset file with a player material.
+- Clarified how to create a runtime material from a prepared material or an explicitly assigned Web shader.
 
 ## 0.3.1
 
