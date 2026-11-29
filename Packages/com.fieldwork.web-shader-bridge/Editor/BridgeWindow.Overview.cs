@@ -20,6 +20,7 @@ namespace Fieldwork.WebShaderBridge.Editor
         Shader expandedShader;
         int changePage;
         bool showMaterialProblem;
+        string expandedProjectIssue;
         Entry[] safeEntries = Array.Empty<Entry>();
         Material choosing;
         Shader[] choices = Array.Empty<Shader>();
@@ -178,9 +179,10 @@ namespace Fieldwork.WebShaderBridge.Editor
             }
         }
 
-        static string ShortReason(string issue)
+        internal static string ShortReason(string issue)
         {
             var lines = issue.Split('\n').Where(s => s.Trim().Length != 0 && !s.StartsWith("Used by ", StringComparison.Ordinal)).ToArray();
+            if (lines.Length > 0 && lines[0].StartsWith("Variant in ", StringComparison.Ordinal)) return lines[0];
             return lines.Length > 1 && (lines[0].Contains("Assets/") || lines[0].Contains("Packages/")) ? lines[1] : lines.FirstOrDefault() ?? issue;
         }
 
@@ -225,6 +227,16 @@ namespace Fieldwork.WebShaderBridge.Editor
             foreach (string issue in review.errors.Where(e => !materialMessages.Contains(e)))
             {
                 EditorGUILayout.HelpBox(ShortReason(issue), MessageType.Error);
+                if (issue.Contains("\n"))
+                {
+                    bool open = EditorGUILayout.Foldout(expandedProjectIssue == issue, "Issue details", true);
+                    if (open)
+                    {
+                        expandedProjectIssue = issue;
+                        EditorGUILayout.LabelField(issue, EditorStyles.wordWrappedLabel);
+                    }
+                    else if (expandedProjectIssue == issue) expandedProjectIssue = null;
+                }
                 if (issue.Contains("HDRenderPipeline") && GUILayout.Button("Open the HDRP to URP migration guide"))
                     Application.OpenURL(UrpSettings.MigrationGuide);
             }

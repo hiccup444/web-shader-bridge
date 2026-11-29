@@ -8,6 +8,7 @@ namespace Fieldwork.WebShaderBridge.Verification
     {
         public Material card;
         public Material mapped;
+        public Material kept;
 
         IEnumerator Start()
         {
@@ -16,7 +17,12 @@ namespace Fieldwork.WebShaderBridge.Verification
             Debug.Log("VARIANT_PIPELINE " + (pipeline ? pipeline.GetType().Name : "Built-in"));
             bool converted = Check(card, "RUNTIME_RED") && card.shader.name.StartsWith("Hidden/Fieldwork/Web/");
             bool fallback = Check(mapped, "MAPPED_RED") && mapped.shader.name == "Fixture/Fallback";
-            Debug.Log("RUNTIME_VARIANT " + (converted && fallback ? "PASS " : "FAIL ") + SystemInfo.graphicsDeviceType);
+            bool original = Check(kept, "RUNTIME_RED") && kept.shader.name == "Fixture/Kept";
+            var shader = Shader.Find("Fixture/Warmup");
+            var runtime = shader ? new Material(shader) : null;
+            bool warmup = runtime && Check(runtime, "RUNTIME_RED");
+            if (runtime) Destroy(runtime);
+            Debug.Log("RUNTIME_VARIANT " + (converted && fallback && original && warmup ? "PASS " : "FAIL ") + SystemInfo.graphicsDeviceType);
         }
 
         static bool Check(Material material, string keyword)

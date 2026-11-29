@@ -40,6 +40,191 @@ namespace Fieldwork.WebShaderBridge.Tests
             return AssetDatabase.LoadAssetAtPath<Shader>(path);
         }
 
+        void AssertCollectionPasses(Audit audit, Shader shader)
+        {
+            Assert.IsTrue(audit.programs.TryGetValue(shader, out var uses) && uses.collection.Count > 0, audit.Text);
+            Assert.IsEmpty(audit.errors.Where(e => e.Contains(dir) || e.Contains(shader.name)), audit.Text);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RegisteredVariantBlocksWebBuildWhenOnlyTheRuntimeKeywordNeedsGeometry(bool withMaterial)
+        {
+            const string key = "RUNTIME_GEOMETRY";
+            var shader = Import("Runtime", Pass("#pragma multi_compile _ " + key + "\n#pragma require geometry : " + key));
+            var material = new Material(shader);
+            AssetDatabase.CreateAsset(material, dir + "/Default.mat");
+            var variants = new ShaderVariantCollection();
+            string path = dir + "/Runtime.shadervariants";
+            AssetDatabase.CreateAsset(variants, path);
+            var settings = BridgeSettings.instance;
+            var preloaded = PlayerSettings.GetPreloadedAssets();
+            try
+            {
+                if (withMaterial) settings.dynamicRoots.Add(material);
+                PlayerSettings.SetPreloadedAssets(preloaded.Append(variants).ToArray());
+                Assert.IsFalse(material.IsKeywordEnabled(key));
+                Assert.IsTrue(variants.Add(new ShaderVariantCollection.ShaderVariant(shader, PassType.Normal)));
+                AssetDatabase.SaveAssets();
+                AssertCollectionPasses(Audit.Run(Array.Empty<string>(), false, false, writeReport: false), shader);
+
+                Assert.IsTrue(variants.Add(new ShaderVariantCollection.ShaderVariant(shader, PassType.Normal, key)));
+                EditorUtility.SetDirty(variants);
+                AssetDatabase.SaveAssets();
+                var audit = Audit.Run(Array.Empty<string>(), false, false, writeReport: false);
+                var message = string.Join("\n", audit.errors);
+                StringAssert.Contains(key, message);
+                StringAssert.Contains(shader.name, message);
+                StringAssert.Contains("Normal", message);
+                StringAssert.Contains(path, message);
+                if (!withMaterial) StringAssert.Contains(path, BridgeWindow.ShortReason(audit.errors.Single(e => e.Contains(key))));
+                if (withMaterial) CollectionAssert.Contains(audit.unresolved, material);
+                var failure = Assert.Throws<UnityEditor.Build.BuildFailedException>(() => WebBuild.Verify(Array.Empty<string>()));
+                StringAssert.Contains(key, failure.Message);
+            }
+            finally
+            {
+                PlayerSettings.SetPreloadedAssets(preloaded);
+                settings.dynamicRoots.Remove(material);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RegisteredShadowVariantChecksOnlyItsOwnPass(bool withMaterial)
+        {
+            const string group = "#pragma multi_compile _ RUNTIME_DETAIL";
+            var shader = Import("PassBuckets", Pass(group + "\n#pragma require geometry : RUNTIME_DETAIL") +
+                Pass(group, tags: "Tags { \"LightMode\"=\"ShadowCaster\" }"));
+            var material = new Material(shader);
+            AssetDatabase.CreateAsset(material, dir + "/Default.mat");
+            var variants = new ShaderVariantCollection();
+            Assert.IsTrue(variants.Add(new ShaderVariantCollection.ShaderVariant(shader, PassType.ShadowCaster, "RUNTIME_DETAIL")));
+            AssetDatabase.CreateAsset(variants, dir + "/Shadow.shadervariants");
+            var roots = BridgeSettings.instance.dynamicRoots;
+            try
+            {
+                roots.Add(variants);
+                if (withMaterial) roots.Add(material);
+                var audit = Audit.Run(Array.Empty<string>(), false, false, writeReport: false);
+                AssertCollectionPasses(audit, shader);
+            }
+            finally
+            {
+                roots.Remove(material);
+                roots.Remove(variants);
+            }
+        }
+
+        [Test]
+        public void RegisteredVariantCanUseAWebOnlyPass()
+        {
+            const string group = "#pragma multi_compile _ WEB_DETAIL";
+            var shader = Import("WebOnly", Pass(group));
+            var variants = new ShaderVariantCollection();
+            Assert.IsTrue(variants.Add(new ShaderVariantCollection.ShaderVariant(shader, PassType.Normal, "WEB_DETAIL")));
+            AssetDatabase.CreateAsset(variants, dir + "/WebOnly.shadervariants");
+            AssetDatabase.SaveAssets();
+            var roots = BridgeSettings.instance.dynamicRoots;
+            try
+            {
+                roots.Add(variants);
+                foreach (string passes in new[] { Pass(group + "\n#pragma only_renderers gles3"),
+                    Pass(group + "\n#pragma only_renderers d3d11") + Pass(group) })
+                {
+                    Import("WebOnly", passes);
+                    var audit = Audit.Run(Array.Empty<string>(), false, false, writeReport: false);
+                    AssertCollectionPasses(audit, shader);
+                }
+            }
+            finally { roots.Remove(variants); }
+        }
+
+        [Test]
+        public void RegisteredKeywordRemovedFromShaderDoesNotFallBackToDefault()
+        {
+            var shader = Import("Renamed", Pass("#pragma multi_compile _ OLD_NAME"));
+            var variants = new ShaderVariantCollection();
+            Assert.IsTrue(variants.Add(new ShaderVariantCollection.ShaderVariant(shader, PassType.Normal, "OLD_NAME")));
+            AssetDatabase.CreateAsset(variants, dir + "/Old.shadervariants");
+            AssetDatabase.SaveAssets();
+            Import("Renamed", Pass("#pragma multi_compile _ NEW_NAME"));
+            var roots = BridgeSettings.instance.dynamicRoots;
+            try
+            {
+                roots.Add(variants);
+                var run = Audit.Run(Array.Empty<string>(), false, false, writeReport: false);
+                StringAssert.Contains("OLD_NAME", string.Join("\n", run.errors));
+            }
+            finally { roots.Remove(variants); }
+        }
+
+        [Test]
+        public void RegisteredVariantOnDirectShaderStillBlocksWhenItsMaterialIsReplaced()
+        {
+            const string group = "#pragma multi_compile _ DETAIL";
+            var shader = Import("Direct", Pass(group + "\n#pragma require geometry : DETAIL"));
+            var fallback = Import("Replacement", Pass(group));
+            var material = new Material(shader);
+            AssetDatabase.CreateAsset(material, dir + "/Replaced.mat");
+            var variants = new ShaderVariantCollection();
+            Assert.IsTrue(variants.Add(new ShaderVariantCollection.ShaderVariant(shader, PassType.Normal, "DETAIL")));
+            AssetDatabase.CreateAsset(variants, dir + "/Direct.shadervariants");
+            var rule = new FallbackRule { material = material, fallback = fallback };
+            var settings = BridgeSettings.instance;
+            try
+            {
+                settings.dynamicRoots.Add(variants);
+                settings.dynamicRoots.Add(material);
+                settings.fallbacks.Add(rule);
+                var replaced = Audit.Run(Array.Empty<string>(), true, false, writeReport: false);
+                AssertCollectionPasses(replaced, shader);
+                Assert.IsTrue(replaced.recipe.entries.Any(e => e.material.Key == AssetKey.Of(material).Key));
+                settings.dynamicRoots.Add(shader);
+                var direct = Audit.Run(Array.Empty<string>(), true, false, writeReport: false);
+                StringAssert.Contains("DETAIL", string.Join("\n", direct.errors));
+            }
+            finally
+            {
+                settings.dynamicRoots.Remove(shader);
+                settings.dynamicRoots.Remove(material);
+                settings.dynamicRoots.Remove(variants);
+                settings.fallbacks.Remove(rule);
+            }
+        }
+
+        [Test]
+        public void RegisteredEmptyLightModeAndUntaggedPassHaveDifferentPassTypes()
+        {
+            const string group = "#pragma multi_compile _ SHARED";
+            var shader = Import("EmptyMode", Pass(group + "\n#pragma require geometry : SHARED") +
+                Pass(group, tags: "Tags { \"LightMode\"=\"\" }"));
+            using var compiler = new WebCompiler(false);
+            string Check(PassType pass) => compiler.Check(shader, new[] { "SHARED" }, featureDraw: true, collectionPass: pass);
+            Assert.IsNull(Check(PassType.ScriptableRenderPipeline));
+            StringAssert.Contains("geometry", Check(PassType.Normal));
+        }
+
+        [Test]
+        public void RegisteredCustomPassSkipsSiblingWithoutTheKeyword()
+        {
+            var shader = Import("CustomPasses", Pass("#pragma multi_compile _ SAFE", tags: "Tags { \"LightMode\"=\"CustomA\" }") +
+                Pass("#pragma multi_compile _ EXPENSIVE\n#pragma require geometry", tags: "Tags { \"LightMode\"=\"CustomB\" }"));
+            var variants = new ShaderVariantCollection();
+            Assert.IsTrue(variants.Add(new ShaderVariantCollection.ShaderVariant(shader, PassType.ScriptableRenderPipeline, "SAFE")));
+            AssetDatabase.CreateAsset(variants, dir + "/Custom.shadervariants");
+            var roots = BridgeSettings.instance.dynamicRoots;
+            try
+            {
+                roots.Add(variants);
+                var audit = Audit.Run(Array.Empty<string>(), false, false, writeReport: false);
+                AssertCollectionPasses(audit, shader);
+                Assert.IsTrue(variants.Add(new ShaderVariantCollection.ShaderVariant(shader, PassType.ScriptableRenderPipeline, "EXPENSIVE")));
+                StringAssert.Contains("EXPENSIVE", string.Join("\n", Audit.Run(Array.Empty<string>(), false, false, writeReport: false).errors));
+            }
+            finally { roots.Remove(variants); }
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void RuntimeVariantsFollowFallbackKeywordsAndMaterialState(bool detail)
@@ -47,7 +232,8 @@ namespace Fieldwork.WebShaderBridge.Tests
             var source = Import("Before", Pass("#pragma shader_feature_local _ GAME_RED"));
             var target = Import("After", Pass("#pragma shader_feature_local _ WEB_RED\n#pragma shader_feature_local _ DETAIL"));
             var uses = new ProgramUses();
-            uses.collection[PassType.Normal] = new List<string[]> { new[] { "GAME_RED" }, new[] { "GAME_RED" }, Array.Empty<string>() };
+            foreach (var keys in new[] { new[] { "GAME_RED" }, new[] { "GAME_RED" }, Array.Empty<string>() })
+                uses.Register(new RuntimeVariant { pass = PassType.Normal, keywords = keys });
             var maps = new List<KeywordMap> { new KeywordMap { from = "GAME_RED", to = "WEB_RED" } };
             var rows = Audit.ReplacementVariants(source, target, uses, detail ? new[] { "DETAIL" } : Array.Empty<string>(), maps, false);
             Assert.AreEqual(2, rows.Length);
@@ -63,7 +249,7 @@ namespace Fieldwork.WebShaderBridge.Tests
             var source = Import("Before", Pass());
             var target = Import("After", Pass());
             var uses = new ProgramUses();
-            uses.collection[pass] = new List<string[]> { keyword.Length == 0 ? Array.Empty<string>() : new[] { keyword } };
+            uses.Register(new RuntimeVariant { pass = pass, keywords = keyword.Length == 0 ? Array.Empty<string>() : new[] { keyword } });
             var error = Assert.Throws<ArgumentException>(() => Audit.ReplacementVariants(source, target, uses, Array.Empty<string>(), null, false));
             StringAssert.Contains(source.name, error.Message);
             StringAssert.Contains(target.name, error.Message);
@@ -132,6 +318,47 @@ namespace Fieldwork.WebShaderBridge.Tests
         }
 
 #if FIELDWORK_TEST_URP
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RegisteredSoftParticlesCheckDepthForTheAvailableDrawContext(bool withMaterial)
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            var material = new Material(shader) { renderQueue = 3000 };
+            AssetDatabase.CreateAsset(material, dir + "/Soft.mat");
+            var variants = new ShaderVariantCollection();
+            Assert.IsTrue(variants.Add(new ShaderVariantCollection.ShaderVariant(shader, PassType.Normal, "_SOFTPARTICLES_ON", "_SURFACE_TYPE_TRANSPARENT")));
+            AssetDatabase.CreateAsset(variants, dir + "/Soft.shadervariants");
+            var pipeline = Pipeline(ScriptableObject.CreateInstance("BridgeShaderConsumer"));
+            using var data = new SerializedObject(pipeline);
+            var depth = data.FindProperty("m_RequireDepthTexture");
+            depth.boolValue = false;
+            data.ApplyModifiedPropertiesWithoutUndo();
+            var previous = GraphicsSettings.defaultRenderPipeline;
+            var roots = BridgeSettings.instance.dynamicRoots;
+            try
+            {
+                GraphicsSettings.defaultRenderPipeline = pipeline;
+                if (withMaterial) roots.Add(material);
+                Audit Check() => Audit.Run(Array.Empty<string>(), true, false, writeReport: false);
+                bool Missing(Audit audit) => audit.graphIssues.Any(i => i.graph == shader && i.material == (withMaterial ? material : null) &&
+                    i.pipeline == pipeline && i.texture == GraphResources.Depth && i.blocking);
+                Assert.IsFalse(Missing(Check()));
+                roots.Add(variants);
+                var run = Check();
+                Assert.AreEqual(withMaterial, Missing(run), run.Text);
+                if (!withMaterial) Assert.IsTrue(run.notes.Any(n => n.Contains("Soft.shadervariants") && n.Contains("_CameraDepthTexture")), run.Text);
+                depth.boolValue = true;
+                data.ApplyModifiedPropertiesWithoutUndo();
+                Assert.IsFalse(Missing(Check()));
+            }
+            finally
+            {
+                roots.Remove(material);
+                roots.Remove(variants);
+                GraphicsSettings.defaultRenderPipeline = previous;
+            }
+        }
+
         [Test]
         public void RuntimeSoftParticlesRequireDepthOnTheReplacement()
         {

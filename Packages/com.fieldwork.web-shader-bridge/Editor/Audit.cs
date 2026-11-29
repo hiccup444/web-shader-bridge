@@ -25,6 +25,8 @@ namespace Fieldwork.WebShaderBridge.Editor
         internal readonly Dictionary<Material, string> problems = new Dictionary<Material, string>();
         internal readonly HashSet<Material> unresolved = new HashSet<Material>();
         internal readonly Dictionary<Shader, ProgramUses> programs = new Dictionary<Shader, ProgramUses>();
+        readonly Dictionary<Shader, RuntimeVariant[]> registered = new();
+        readonly HashSet<Shader> checkedOriginals = new();
         readonly Dictionary<Shader, Shader> candidates = new Dictionary<Shader, Shader>();
         readonly Dictionary<Shader, string> changes = new Dictionary<Shader, string>();
         readonly ShaderInputs inputs = new ShaderInputs();
@@ -154,13 +156,15 @@ namespace Fieldwork.WebShaderBridge.Editor
                 graphResources = new GraphResources(pipelines);
                 foreach (var pipeline in pipelines.Where(p => p)) qualityFindings.AddRange(UrpSettings.Review(pipeline));
             }
-            var covered = new HashSet<Shader>();
             foreach (string path in inventory.used.OrderBy(p => p, StringComparer.Ordinal))
             {
                 if (AssetDatabase.GetMainAssetTypeAtPath(path) == typeof(ShaderVariantCollection) || path.EndsWith(".asset", StringComparison.OrdinalIgnoreCase))
                     foreach (var collection in AssetDatabase.LoadAllAssetsAtPath(path).OfType<ShaderVariantCollection>())
-                        InspectCollection(collection, path, covered);
+                        InspectCollection(collection, path);
             }
+            foreach (var entry in programs.Where(p => p.Value.collection.Count > 0))
+                registered.Add(entry.Key, entry.Value.collection.OrderBy(p => (int)p.Key).SelectMany(p => p.Value).ToArray());
+            var covered = new HashSet<Shader>(programs.Keys);
             var shaders = new List<Shader>();
             int index = 0;
             foreach (var item in inventory.paths.OrderBy(x => x.Key, StringComparer.Ordinal))
@@ -235,20 +239,47 @@ namespace Fieldwork.WebShaderBridge.Editor
                     foreach (var draw in inventory.rendererPasses.Where(d => d.Key.target == shader))
                         foreach (int passIndex in draw.Value.Select(v => v.pass).Distinct())
                             issues.Add(PipelineCompiler(draw.Key.pipeline).Check(shader, Array.Empty<string>(), passIndex, observed: samplers, selectedFallbacks: selectedFallbacks));
+                registered.TryGetValue(shader, out var variants);
+                if (variants != null)
+                {
+                    issues.Add(CheckRegistered(shader, variants, samplers, selectedFallbacks));
+                    checkedOriginals.Add(shader);
+                }
                 if (issues.Any(issue => issue != null)) Problem(inventory.used.Contains(path), path + "\nUsed by " +
                     string.Join(", ", inventory.paths[path]) + "\n" + string.Join("\n", issues.Where(i => i != null)) +
                     "\nUse a Web-compatible shader for the direct reference, or switch the caller to a reviewed material.");
                 else
                 {
                     if (inventory.used.Contains(path)) PreserveFallbacks(selectedFallbacks);
-                    InspectGraph(shader, null, samplers, inventory.used.Contains(path), path, Array.Empty<string>(), direct || !feature && overridePasses == null, overridePasses, feature, fallbackNames: selectedFallbacks);
+                    InspectGraph(shader, null, samplers, inventory.used.Contains(path), path, Array.Empty<string>(), direct || !feature && overridePasses == null,
+                        overridePasses, feature, fallbackNames: selectedFallbacks, runtimeVariants: variants);
                     ObserveSamplers(shader, null, samplers, null);
                     rows.Add("Original shader: " + path + " [default]");
                 }
             }
+            var originalFailures = new Dictionary<Shader, string>();
+            foreach (var entry in registered)
+            {
+                var shader = entry.Key;
+                var uses = programs[shader];
+                bool replaced = !uses.preserveOriginals && uses.kept.Count == 0 && uses.replaced.Count != 0;
+                if (!replaced && checkedOriginals.Contains(shader)) continue;
+                var samplers = new HashSet<(string name, string kind)>();
+                var fallbacks = new HashSet<string>();
+                string issue = CheckRegistered(shader, entry.Value, samplers, fallbacks, standalone: true, replaced: replaced);
+                if (issue != null) originalFailures[shader] = issue;
+                PreserveFallbacks(fallbacks);
+                if (!replaced) ObserveSamplers(shader, null, samplers, null);
+            }
+            foreach (var failure in originalFailures)
+            {
+                var uses = programs[failure.Key];
+                if (uses.preserveOriginals || uses.kept.Count != 0 || uses.replaced.Count == 0)
+                    Problem(true, failure.Value + "\nFix the shader, or remove this variant from the Web collection if the player never uses it.");
+            }
         }
 
-        void InspectCollection(ShaderVariantCollection collection, string path, HashSet<Shader> covered)
+        void InspectCollection(ShaderVariantCollection collection, string path)
         {
             using var data = new SerializedObject(collection);
             var entries = data.FindProperty("m_Shaders");
@@ -260,7 +291,6 @@ namespace Fieldwork.WebShaderBridge.Editor
                 var shader = entry.FindPropertyRelative("first")?.objectReferenceValue as Shader;
                 var variants = entry.FindPropertyRelative("second.variants");
                 if (!shader || variants == null || !variants.isArray) { recognized = false; break; }
-                covered.Add(shader);
                 var uses = Uses(shader);
                 for (int j = 0; j < variants.arraySize; j++)
                 {
@@ -269,8 +299,8 @@ namespace Fieldwork.WebShaderBridge.Editor
                     var keywords = row.FindPropertyRelative("keywords");
                     if (type == null || keywords?.propertyType != SerializedPropertyType.String) { recognized = false; break; }
                     var pass = (PassType)type.intValue;
-                    if (!uses.collection.TryGetValue(pass, out var keys)) uses.collection[pass] = keys = new List<string[]>();
-                    keys.Add(keywords.stringValue.Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+                    var keys = keywords.stringValue.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                    uses.Register(new RuntimeVariant { pass = pass, keywords = keys, collectionPath = path });
                     count++;
                 }
             }
@@ -286,10 +316,35 @@ namespace Fieldwork.WebShaderBridge.Editor
                 {
                     Uses(shader).preserveOriginals = true;
                     Uses(shader).unreadableCollection = path;
-                    covered.Add(shader);
                 }
             }
             notes.Add(path + ": could not enumerate every collection entry. Keeping its original shaders. Verify the requested variants in your Web player.");
+        }
+
+        string CheckRegistered(Shader shader, RuntimeVariant[] variants, HashSet<(string name, string kind)> samplers, HashSet<string> fallbacks,
+            bool standalone = false, bool replaced = false)
+        {
+            if (variants == null) return null;
+            var issues = new List<string>();
+            var resources = new HashSet<(string name, string kind)>();
+            foreach (var row in variants)
+            {
+                resources.Clear();
+                string failure = compiler.Check(shader, row.keywords, observed: resources, selectedFallbacks: fallbacks, featureDraw: true, collectionPass: row.pass);
+                string label = "Variant in " + row.collectionPath + ": " + shader.name + " / " + row.pass +
+                    " [" + (row.keywords.Length == 0 ? "default" : string.Join(" ", row.keywords)) + "]";
+                if (failure != null)
+                {
+                    if (replaced) row.replacedOnWeb = true;
+                    issues.Add(label + "\n" + failure);
+                    continue;
+                }
+                samplers.UnionWith(resources);
+                if (standalone && !replaced)
+                    foreach (var texture in resources.Where(r => r.kind == "camera"))
+                        notes.Add(label + " reads " + texture.name + ". Check that the camera or renderer feature supplies it before the draw.");
+            }
+            return issues.Count == 0 ? null : string.Join("\n", issues.Distinct());
         }
 
         void Problem(bool used, string message, Material material = null)
@@ -360,13 +415,16 @@ namespace Fieldwork.WebShaderBridge.Editor
             graphResources?.Inspect(source, notes);
             var keys = source ? DeclaredKeywords(material) : Array.Empty<string>();
             string issue = Check(source, keys);
+            string authoredFallback = string.Join(", ", authoredFallbacks.OrderBy(n => n, StringComparer.Ordinal));
+            RuntimeVariant[] originalVariants = null;
+            if (source && used && recordPlan && registered.TryGetValue(source, out originalVariants) && issue == null)
+                issue = CheckRegistered(source, originalVariants, samplers, authoredFallbacks);
             if (source && issue != null && graphResources != null) issue += graphResources.CompilerHint(source, issue);
             var settings = BridgeSettings.instance;
             var optionalTextures = settings.optionalTextures.Where(r => r != null && r.shader && r.shader == source && !string.IsNullOrEmpty(r.texture))
                 .Select(r => r.texture).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToArray();
             var rules = settings.fallbacks.Where(r => r != null && r.material == material).ToList();
             if (rules.Count == 0) rules = settings.fallbacks.Where(r => r != null && !r.material && r.shader && r.shader == source).ToList();
-            string authoredFallback = string.Join(", ", authoredFallbacks.OrderBy(n => n, StringComparer.Ordinal));
             if (issue == null && authoredFallback.Length != 0)
             {
                 string message = "Unity selects the shader's declared fallback " + authoredFallback + " for Web.";
@@ -391,10 +449,12 @@ namespace Fieldwork.WebShaderBridge.Editor
             {
                 if (!samplers.Any(s => optionalTextures.Contains(s.name)))
                 {
-                    InspectGraph(source, material, samplers, used, label, keys, normal, passes, overrideQueue: material.rawRenderQueue, fallbackNames: authoredFallbacks);
+                    InspectGraph(source, material, samplers, used, label, keys, normal, passes, overrideQueue: material.rawRenderQueue,
+                        fallbackNames: authoredFallbacks, runtimeVariants: originalVariants);
                     ObserveSamplers(source, material, samplers, source);
                     if (used)
                     {
+                        if (originalVariants != null) checkedOriginals.Add(source);
                         Uses(source).kept.AddRange(MaterialVariants(source, keys, material.enableInstancing));
                         PreserveFallbacks(authoredFallbacks);
                     }
@@ -458,24 +518,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     }
                 }
                 var failure = Check(target, targetKeys);
-                if (runtimeVariants != null && failure == null)
-                {
-                    var allSamplers = new HashSet<(string name, string kind)>(samplers);
-                    var allFallbacks = new HashSet<string>(authoredFallbacks);
-                    foreach (var variant in runtimeVariants)
-                    {
-                        failure = Check(target, variant.keywords);
-                        if (failure != null)
-                        {
-                            failure = "Runtime variant " + variant.pass + " [" + string.Join(" ", variant.keywords) + "]: " + failure;
-                            break;
-                        }
-                        allSamplers.UnionWith(samplers);
-                        allFallbacks.UnionWith(authoredFallbacks);
-                    }
-                    samplers.UnionWith(allSamplers);
-                    authoredFallbacks.UnionWith(allFallbacks);
-                }
+                if (failure == null) failure = CheckRegistered(target, runtimeVariants, samplers, authoredFallbacks);
                 if (failure != null)
                 {
                     bool canTryWeb = convert && !webOnly && compiler.vertexLimit.Contains(target);
@@ -595,8 +638,9 @@ namespace Fieldwork.WebShaderBridge.Editor
                     context.rendererPasses.TryGetValue((pipeline, renderer, consumer), out var configured);
                     relevant = configured;
                 }
-                var sets = (runtimeVariants ?? Array.Empty<RuntimeVariant>()).Select(v => v.keywords).Prepend(keywords);
-                foreach (var keys in sets.SelectMany(set => MaterialVariants(graph, set, material && material.enableInstancing)))
+                var sets = MaterialVariants(graph, keywords, material && material.enableInstancing).Select(k => (keys: k, pass: (PassType?)null));
+                if (runtimeVariants != null) sets = sets.Concat(runtimeVariants.Select(v => (v.keywords, (PassType?)v.pass)));
+                foreach (var (keys, pass) in sets)
                 {
                     if (projectors != null && projectors.Contains(cam) && texture != GraphResources.Depth)
                     {
@@ -604,14 +648,14 @@ namespace Fieldwork.WebShaderBridge.Editor
                         if (blend != null)
                         {
                             resources.Clear();
-                            scoped.Check(graph, keys.Append(blend).Distinct().ToArray(), observed: resources, projector: true);
+                            scoped.Check(graph, pass.HasValue ? keys : keys.Append(blend).Distinct().ToArray(), observed: resources, projector: true, collectionPass: pass);
                             if (resources.Contains((texture, "camera"))) result.Add(new GraphDraw(-1, GraphDraw.AfterSkybox, true));
                         }
                     }
                     if ((feature || normal) && ordinary.Contains(cam))
                     {
                         resources.Clear();
-                        scoped.CheckQueue(graph, keys, out int shaderQueue, cameraRenderer: cam.renderer, observed: resources, featureDraw: feature);
+                        scoped.CheckQueue(graph, keys, out int shaderQueue, cameraRenderer: cam.renderer, observed: resources, featureDraw: feature, collectionPass: pass);
                         if (resources.Contains((texture, "camera")))
                         {
                             int queue = overrideQueue >= 0 ? overrideQueue : shaderQueue;
@@ -622,7 +666,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     foreach (var selection in relevant)
                     {
                         resources.Clear();
-                        scoped.Check(graph, keys, selection.pass, cam.renderer, resources);
+                        scoped.Check(graph, keys, selection.pass, cam.renderer, resources, collectionPass: pass);
                         if (resources.Contains((texture, "camera"))) result.Add(new GraphDraw(-1, selection.renderEvent));
                     }
                 }
@@ -700,8 +744,9 @@ namespace Fieldwork.WebShaderBridge.Editor
             foreach (var pair in uses.collection.OrderBy(p => (int)p.Key))
             {
                 var unique = new SortedDictionary<string, RuntimeVariant>(StringComparer.Ordinal);
-                foreach (var original in pair.Value)
+                foreach (var request in pair.Value)
                 {
+                    var original = request.keywords;
                     var keys = new HashSet<string>(original, StringComparer.Ordinal);
                     if (!convert)
                     {
@@ -718,11 +763,12 @@ namespace Fieldwork.WebShaderBridge.Editor
                             }
                         }
                     }
-                    var variant = new RuntimeVariant { pass = pair.Key, keywords = keys.OrderBy(k => k, StringComparer.Ordinal).ToArray() };
+                    var variant = new RuntimeVariant { pass = pair.Key, keywords = keys.OrderBy(k => k, StringComparer.Ordinal).ToArray(), collectionPath = request.collectionPath };
                     try { variant.For(target); }
                     catch (ArgumentException ex)
                     {
-                        throw new ArgumentException("Cannot retain " + source.name + " / " + pair.Key + " [" + string.Join(" ", original) +
+                        throw new ArgumentException((request.collectionPath == null ? "" : request.collectionPath + ": ") +
+                            "Cannot retain " + source.name + " / " + pair.Key + " [" + string.Join(" ", original) +
                             "] on " + target.name + ": " + ex.Message, ex);
                     }
                     unique[string.Join(" ", variant.keywords)] = variant;

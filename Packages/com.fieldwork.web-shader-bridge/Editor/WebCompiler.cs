@@ -5,7 +5,7 @@ using UnityEditor;
 using UnityEditor.Rendering;
 using UnityEngine;
 using UnityEngine.Rendering;
-using DrawKey = System.ValueTuple<UnityEngine.Shader, int?, int, bool, bool, string>;
+using DrawKey = System.ValueTuple<UnityEngine.Shader, int?, int, bool, bool, string, UnityEngine.Rendering.PassType?>;
 
 namespace Fieldwork.WebShaderBridge.Editor
 {
@@ -37,6 +37,7 @@ namespace Fieldwork.WebShaderBridge.Editor
             internal bool backend;
             internal bool nativeMask;
             internal bool raster;
+            internal PassType? collectionType;
         }
         readonly bool urp;
         readonly Action<string, float> progress;
@@ -64,11 +65,13 @@ namespace Fieldwork.WebShaderBridge.Editor
         }
 
         public string Check(Shader shader, string[] keywords, int? passIndex = null, int cameraRenderer = -1,
-            HashSet<(string name, string kind)> observed = null, HashSet<string> selectedFallbacks = null, bool featureDraw = false, bool projector = false)
-            => CheckQueue(shader, keywords, out _, passIndex, cameraRenderer, observed, selectedFallbacks, featureDraw, projector);
+            HashSet<(string name, string kind)> observed = null, HashSet<string> selectedFallbacks = null, bool featureDraw = false,
+            bool projector = false, PassType? collectionPass = null)
+            => CheckQueue(shader, keywords, out _, passIndex, cameraRenderer, observed, selectedFallbacks, featureDraw, projector, collectionPass);
 
         internal string CheckQueue(Shader shader, string[] keywords, out int queue, int? passIndex = null, int cameraRenderer = -1,
-            HashSet<(string name, string kind)> observed = null, HashSet<string> selectedFallbacks = null, bool featureDraw = false, bool projector = false)
+            HashSet<(string name, string kind)> observed = null, HashSet<string> selectedFallbacks = null, bool featureDraw = false,
+            bool projector = false, PassType? collectionPass = null)
         {
             queue = -1;
             if (!shader || shader.name == "Hidden/InternalErrorShader") return "Missing shader reference.";
@@ -76,12 +79,19 @@ namespace Fieldwork.WebShaderBridge.Editor
             if (!graphImports.TryGetValue(shader, out var importError))
                 graphImports[shader] = importError = GraphResources.ImportError(shader);
             if (importError != null) return importError;
-            var key = (shader, passIndex, cameraRenderer, featureDraw, projector, string.Join(" ", keywords.OrderBy(k => k)));
+            var key = (shader, passIndex, cameraRenderer, featureDraw, projector, string.Join(" ", keywords.OrderBy(k => k)), collectionPass);
             if (!cache.TryGetValue(key, out var saved))
             {
                 var resources = new HashSet<(string, string)>();
                 var selected = new HashSet<string>();
-                string result = Compile(shader, keywords, passIndex, cameraRenderer, featureDraw, projector, resources, out bool hardwareUnavailable, out queue);
+                string result = null;
+                bool hardwareUnavailable = false;
+                if (collectionPass.HasValue)
+                {
+                    try { _ = new ShaderVariantCollection.ShaderVariant(Layout(shader), collectionPass.Value, keywords); }
+                    catch (ArgumentException ex) { result = ex.Message; }
+                }
+                result ??= Compile(shader, keywords, passIndex, cameraRenderer, featureDraw, projector, collectionPass, resources, out hardwareUnavailable, out queue);
                 if (result != null && hardwareUnavailable && !generated.Contains(shader) && !string.IsNullOrEmpty(fallbacks[shader]) && checkingFallbacks.Add(key))
                 {
                     try
@@ -90,7 +100,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                         var fallback = Shader.Find(name);
                         var chain = new HashSet<string>();
                         if (fallback && fallback != shader && !name.EndsWith("/FallbackError", StringComparison.Ordinal) &&
-                            CheckQueue(fallback, keywords, out int fallbackQueue, passIndex, cameraRenderer, resources, chain, featureDraw, projector) == null)
+                            CheckQueue(fallback, keywords, out int fallbackQueue, passIndex, cameraRenderer, resources, chain, featureDraw, projector, collectionPass) == null)
                         {
                             result = null;
                             queue = fallbackQueue;
@@ -106,7 +116,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                     finally { checkingFallbacks.Remove(key); }
                 }
                 const string lod = "LOD_FADE_CROSSFADE";
-                if (result == null && lodCrossFade && !keywords.Contains(lod))
+                if (result == null && !collectionPass.HasValue && lodCrossFade && !keywords.Contains(lod))
                 {
                     var keyword = Layout(shader).keywordSpace.FindKeyword(lod);
                     if (keyword.isValid && keyword.isOverridable)
@@ -364,7 +374,43 @@ namespace Fieldwork.WebShaderBridge.Editor
         static readonly HashSet<string> Auxiliary = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             { "ShadowCaster", "DepthOnly", "DepthNormals", "DepthNormalsOnly", "NormalsRendering" };
 
-        string Compile(Shader shader, string[] keywords, int? passIndex, int cameraRenderer, bool featureDraw, bool projector, HashSet<(string, string)> resources, out bool hardwareUnavailable, out int queue)
+        static PassType CollectionPassType(Shader layout, int subshader, int index, ShaderData.Pass pass, string mode)
+        {
+            if (pass.IsGrabPass) return PassType.GrabPass;
+            if (string.IsNullOrEmpty(mode))
+            {
+                // An explicitly empty LightMode belongs to the SRP bucket. FindTagValue also returns empty for an omitted tag.
+                using var data = new SerializedObject(layout);
+                var tags = data.FindProperty($"m_ParsedForm.m_SubShaders.Array.data[{subshader}].m_Passes.Array.data[{index}].m_State.m_Tags.tags");
+                if (tags != null && tags.isArray)
+                    for (int i = 0; i < tags.arraySize; i++)
+                        if (string.Equals(tags.GetArrayElementAtIndex(i).FindPropertyRelative("first")?.stringValue, "LightMode", StringComparison.OrdinalIgnoreCase))
+                            return PassType.ScriptableRenderPipeline;
+                return PassType.Normal;
+            }
+            switch (mode.ToUpperInvariant())
+            {
+                case "ALWAYS": return PassType.Normal;
+                case "VERTEX": return PassType.Vertex;
+                case "VERTEXLM": return PassType.VertexLM;
+#pragma warning disable CS0618 // Older collections still serialize these pass types.
+                case "VERTEXLMRGBM": return PassType.VertexLMRGBM;
+                case "PREPASSBASE": return PassType.LightPrePassBase;
+                case "PREPASSFINAL": return PassType.LightPrePassFinal;
+#pragma warning restore CS0618
+                case "FORWARDBASE": return PassType.ForwardBase;
+                case "FORWARDADD": return PassType.ForwardAdd;
+                case "SHADOWCASTER": return PassType.ShadowCaster;
+                case "DEFERRED": return PassType.Deferred;
+                case "META": return PassType.Meta;
+                case "MOTIONVECTORS": return PassType.MotionVectors;
+                case "SRPDEFAULTUNLIT": return PassType.ScriptableRenderPipelineDefaultUnlit;
+                default: return PassType.ScriptableRenderPipeline;
+            }
+        }
+
+        string Compile(Shader shader, string[] keywords, int? passIndex, int cameraRenderer, bool featureDraw, bool projector,
+            PassType? collectionPass, HashSet<(string, string)> resources, out bool hardwareUnavailable, out int queue)
         {
             hardwareUnavailable = true;
             queue = -1;
@@ -462,7 +508,14 @@ namespace Fieldwork.WebShaderBridge.Editor
                 for (int p = 0; p < sub.PassCount; p++)
                 {
                     var pass = sub.GetPass(p);
-                    if (passIndex.HasValue ? passIndex.Value != p : SkipPass(modes[p])) continue;
+                    if (collectionPass.HasValue)
+                    {
+                        var candidate = Input(p);
+                        candidate.collectionType ??= CollectionPassType(layout, s, p, pass, modes[p]);
+                        if (candidate.collectionType != collectionPass || !keywords.All(candidate.declared.Contains)) continue;
+                        if (!candidate.backend) continue;
+                    }
+                    if (passIndex.HasValue ? passIndex.Value != p : !(collectionPass.HasValue && featureDraw) && SkipPass(modes[p])) continue;
                     if (pass.IsGrabPass)
                     {
                         if (urp) failures.Add(shader.name + " / subshader " + s + " / pass " + p + " [" + variant +
@@ -555,7 +608,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                         }
                     }
                 }
-                if (urp && !passIndex.HasValue && !featureDraw && failures.Count == 0 && !renderers.All(r => (r & color) != 0))
+                if (urp && !collectionPass.HasValue && !passIndex.HasValue && !featureDraw && failures.Count == 0 && !renderers.All(r => (r & color) != 0))
                     return shader.name + " / subshader " + s + " [" + variant + "]: no color pass for the configured Web URP renderer. LightMode: " +
                         string.Join(", ", modes.Select(m => string.IsNullOrEmpty(m) ? "<untagged>" : m)) +
                         ". Use a forward or Universal2D color pass for the selected renderer, or map a raster fallback. Custom renderer features need a player test.";
@@ -565,6 +618,8 @@ namespace Fieldwork.WebShaderBridge.Editor
                     return null;
                 }
                 errors.AddRange(failures);
+                if (collectionPass.HasValue && failures.Count == 0)
+                    errors.Add(shader.name + " / subshader " + s + ": no Web pass for " + collectionPass.Value + " [" + variant + "].");
                 if (compilerError) break;
             }
             foreach (var message in ShaderUtil.GetShaderMessages(shader))

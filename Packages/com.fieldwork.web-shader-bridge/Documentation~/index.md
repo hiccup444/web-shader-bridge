@@ -69,8 +69,10 @@ Preview can suggest an edit to a shader's renderer list, target or URP tag. If i
 | Project settings | Preloaded assets, always-included shaders, shader variant collections, and materials or shaders referenced by Web pipelines and renderer features. |
 | Resources and Dynamic Roots | The scan includes player Resources. If your code loads other assets, add them under **Dynamic Roots** and include them in the build through your usual loading system. |
 | Renderer features | Meshes and sprites need a color pass for the active renderer. Decals and renderer features can draw a specific pass. If only a renderer feature uses a material in Resources, the audit checks the pass that feature draws. |
-| Runtime shaders | Direct shader references retain their original build variants. Register representative materials for string-based loads and script-created materials. Register runtime pass and keyword combinations in a preloaded Shader Variant Collection. Preparation includes them on generated Web shaders. For a fallback with different keywords, map them in the rule and use the replacement names when toggling them at runtime. |
+| Runtime shaders | Direct shader references keep their original variants. Register a representative material for string-based loads or script-created materials. Add runtime pass and keyword combinations to a preloaded Shader Variant Collection. Preparation checks them even if the keyword starts off or the collection is the shader's only reference. Map renamed fallback keywords in the rule and use the replacement names at runtime. |
 | Addressables and AssetBundles | Separately built groups, catalogs and bundles need their own Web materials. Test loading the built content by address. |
+
+If a collection is the shader's only reference, check **Compiler details** for camera texture reads. Confirm that your camera or renderer feature supplies the texture before the draw.
 
 The bridge updates shared materials before the first scene's `Awake` and keeps them loaded. Property remaps run once. If a script or animation changes `_MainTex` later, the replacement must support that name or the caller must use the mapped name, such as `_BaseMap`. Unity does not guarantee the order of `BeforeSceneLoad` callbacks.
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed a Web build passing when a Shader Variant Collection enabled a keyword that the original shader couldn't run. The audit now checks each recorded pass and keyword combination, including shaders used only by a collection.
+
 ## 0.3.0
 
 - The dashboard shows when the Web profile has no scenes. Each material's review card explains why it needs a fix.

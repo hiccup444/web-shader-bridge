@@ -74,7 +74,7 @@ for browser, script, filename in (("Chrome", "smoke.mjs", "browser.log"), ("Fire
     pipeline = "UniversalRenderPipelineAsset" if args.pipeline == "urp" else "Built-in"
     converted = any(shader.startswith("Hidden/Fieldwork/Web/") for shader in shaders)
     if (result.returncode or lines.count("VARIANT_PIPELINE " + pipeline) != 1 or
-            len(shaders) != 2 or "Fixture/Fallback" not in shaders or not converted):
+            len(shaders) != 4 or not {"Fixture/Fallback", "Fixture/Kept", "Fixture/Warmup"}.issubset(shaders) or not converted):
         failures.append(browser)
 (project / "runtime-variants.json").write_text(json.dumps(receipt, indent=2) + "\n")
 if failures:

@@ -44,6 +44,8 @@ namespace Fieldwork.WebShaderBridge.Editor
     {
         public PassType pass;
         public string[] keywords;
+        [NonSerialized] internal string collectionPath;
+        [NonSerialized] internal bool replacedOnWeb;
 
         internal ShaderVariantCollection.ShaderVariant For(Shader shader) =>
             new ShaderVariantCollection.ShaderVariant(shader, pass, keywords);

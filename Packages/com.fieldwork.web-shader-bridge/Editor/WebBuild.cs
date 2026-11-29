@@ -134,19 +134,33 @@ namespace Fieldwork.WebShaderBridge.Editor
     {
         internal bool preserveOriginals, projector;
         internal string unreadableCollection;
-        internal readonly Dictionary<PassType, List<string[]>> collection = new Dictionary<PassType, List<string[]>>();
+        internal readonly Dictionary<PassType, List<RuntimeVariant>> collection = new();
         public readonly List<string[]> kept = new List<string[]>();
         public readonly List<string[]> replaced = new List<string[]>();
+
+        internal void Register(RuntimeVariant variant)
+        {
+            if (!collection.TryGetValue(variant.pass, out var rows)) collection.Add(variant.pass, rows = new List<RuntimeVariant>());
+            rows.Add(variant);
+        }
 
         public void Strip(Shader shader, ShaderSnippetData snippet, IList<ShaderCompilerData> variants)
         {
             if (preserveOriginals) return;
             collection.TryGetValue(snippet.passType, out var requested);
-            var protectedKeys = requested == null ? kept : kept.Concat(requested).ToList();
+            var declared = kept.Count == 0 && (requested == null || requested.All(row => row.replacedOnWeb)) ?
+                Array.Empty<LocalKeyword>() : ShaderUtil.GetPassKeywords(shader, snippet.pass);
+            var protectedKeys = kept;
+            if (requested != null)
+            {
+                var names = new HashSet<string>(declared.Select(k => k.name), StringComparer.Ordinal);
+                protectedKeys = kept.Concat(requested.Where(row => !row.replacedOnWeb && row.keywords.All(names.Contains)).Select(row => row.keywords)).ToList();
+            }
             var observed = new HashSet<string>(protectedKeys.Concat(replaced).SelectMany(keys => keys));
+            if (requested != null) observed.UnionWith(requested.Where(row => row.replacedOnWeb).SelectMany(row => row.keywords));
             if (projector) observed.ExceptWith(new[] { "_DECAL_NORMAL_BLEND_LOW", "_DECAL_NORMAL_BLEND_MEDIUM", "_DECAL_NORMAL_BLEND_HIGH" });
             var passKeys = protectedKeys.Count == 0 ? Array.Empty<LocalKeyword>() :
-                ShaderUtil.GetPassKeywords(shader, snippet.pass).Where(k => observed.Contains(k.name)).ToArray();
+                declared.Where(k => observed.Contains(k.name)).ToArray();
             string Signature(string[] keys) => string.Join(" ", passKeys.Where(k => keys.Contains(k.name)).Select(k => k.name));
             var remove = new HashSet<string>(replaced.Select(Signature));
             var keep = new HashSet<string>(protectedKeys.Select(Signature));
@@ -178,11 +192,7 @@ namespace Fieldwork.WebShaderBridge.Editor
                 {
                     var uses = programs[entry.shader.Load<Shader>()];
                     foreach (var variant in entry.runtimeVariants)
-                    {
-                        if (!uses.collection.TryGetValue(variant.pass, out var keys))
-                            uses.collection[variant.pass] = keys = new List<string[]>();
-                        keys.Add(variant.keywords);
-                    }
+                        uses.Register(variant);
                 }
                 // Unity replays probe errors while serializing even fully stripped shaders.
                 foreach (var item in programs)

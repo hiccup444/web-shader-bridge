@@ -16,7 +16,7 @@ node Browser~/firefox.mjs <project> COLOR_CARDS
 python Browser~/pixels.py <project>
 ```
 
-Run `python RuntimeVariants~/verify.py --editor <Unity.exe> --package <release.tgz> --project <empty-project>` to check preloaded keywords in Chrome and Firefox. Use `--pipeline urp` to exercise the UniversalForward pass in URP 17.0.4. With strict variant matching enabled, the player toggles a converted shader's keyword and a fallback's renamed keyword, then reads back each color.
+Run `python RuntimeVariants~/verify.py --editor <Unity.exe> --package <release.tgz> --project <empty-project>` to check preloaded keywords in Chrome and Firefox. Use `--pipeline urp` for URP 17.0.4. With strict variant matching enabled, the player reads back both colors for an original material, a shader loaded by name, a converted shader and a fallback with a renamed keyword.
 
 For Addressables, install 2.7.6 in another sample project. Copy `Addressables~/AddressableProbe.cs` into the verification Editor assembly and `CatalogPlayerProbe.cs` into `Assets/Verification`. Add Editor references to `Unity.Addressables`, `Unity.Addressables.Editor` and `Unity.ResourceManager`. Run `ReleaseProbe.Import`, `ReleaseProbe.Prepare`, `AddressableProbe.Run` and `ReleaseProbe.Build` in order. Use `node Browser~/smoke.mjs <project> ADDRESSABLE_WEB` to check the catalog draw. For HDRP, run `UnsupportedProbe.Run` in a project with HDRP installed. These methods are in `Fieldwork.WebShaderBridge.Verification`.
 
