@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.1
 
-- Fixed a Web build passing when a Shader Variant Collection enabled a keyword that the original shader couldn't run. The audit now checks each recorded pass and keyword combination, including shaders used only by a collection.
+- Fixed a Web build passing when a Shader Variant Collection enabled a keyword that the original shader couldn't run. The audit checks each recorded pass and keyword combination, including shaders used only by a collection. A failed check shows the collection, shader, pass and keywords.
 
 ## 0.3.0
 

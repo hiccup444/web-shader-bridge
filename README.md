@@ -7,7 +7,7 @@ Find and fix materials that won't render in a Unity WebGL 2 build. Supports the 
 1. In Unity's Package Manager, choose **+ > Install package from git URL** and paste this URL.
 
    ```text
-   https://github.com/hiccup444/web-shader-bridge.git?path=/Packages/com.fieldwork.web-shader-bridge#v0.3.0
+   https://github.com/hiccup444/web-shader-bridge.git?path=/Packages/com.fieldwork.web-shader-bridge#v0.3.1
    ```
 
 2. Install **Web Build Support** for your Unity version. In **File > Build Profiles**, switch to **Web** and add your scenes.

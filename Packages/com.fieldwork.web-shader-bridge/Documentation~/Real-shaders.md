@@ -21,4 +21,4 @@ The source links point to the versions used in the tests. Where the table says "
 | Unity UI Extensions | UI particle, additive, blend and cutout variants in both pipelines. Legacy vertex-lit needs a URP fallback. [Source](https://github.com/Unity-UI-Extensions/com.unity.uiextensions/tree/d47f838ba918bbb9b26f242bd944940a711f525f) |
 | TextMesh Pro | Full and mobile distance-field text on a Canvas with an atlas, outline and underlay. |
 
-[Run the shader tests](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.0/Verification~/RealShaders~/README.md)
+[Run the shader tests](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.1/Verification~/RealShaders~/README.md)

@@ -2,6 +2,15 @@
 
 Use the Built-in Render Pipeline or URP at every Web quality level. Install **Web Build Support** for your Unity Editor. The package targets WebGL 2 (OpenGL ES 3.0). The URP player tests used forward rendering.
 
+## Tested with 0.3.1
+
+| Unity Editor | Pipeline | Tests on Windows x64 |
+| --- | --- | --- |
+| 6000.0.65f1 | Built-in and URP 17.0.4 | Edit Mode suites and WebGL 2 builds. Chrome and Firefox rendered the registered keyword variants on original and replacement shaders. |
+| 6000.3.17f1 | URP 17.3.0 | Color Cards preparation and the registered variant regression tests. |
+
+[0.3.1 test results](https://github.com/hiccup444/web-shader-bridge/blob/v0.3.1/Releases~/0.3.1/Verification.md)
+
 ## Tested with 0.3.0
 
 | Unity Editor | Pipeline | Tests on Windows x64 |
